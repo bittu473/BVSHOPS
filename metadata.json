@@ -1,0 +1,6 @@
+{
+  "name": "BV Shop — Beauty Commerce Suite",
+  "description": "Full-stack multi-panel beauty e-commerce platform with Store, Seller, and Admin panels powered by Firebase Auth and Firestore.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

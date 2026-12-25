@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-bv-fuchsia: #D41B5B;
+  --color-bv-rose: #E91E63;
+  --color-bv-blush: #FFD6E8;
+  --color-bv-petal: #FFF0F6;
+  --color-bv-canvas: #FFFAFC;
+  --color-bv-ink: #2B2B2B;
+  --color-bv-muted: #66585E;
+  --color-bv-border: #EFDCE4;
+  --color-bv-admin: #17121A;
+  --color-bv-admin-surface: #221B26;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Smooth reduced-motion respect */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Clean custom scrollbars for dashboard tables & sidebars */
+.bv-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.bv-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.bv-scroll::-webkit-scrollbar-thumb {
+  background: #E2C6D2;
+  border-radius: 999px;
+}
+.bv-scroll::-webkit-scrollbar-thumb:hover {
+  background: #C99FB1;
+}
