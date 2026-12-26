@@ -1,8 +1,30 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { Bookmark, Briefcase, CheckCircle2, Gift, Home, MapPin, Minus, Plus, Share2, ShieldCheck, ShoppingBag, Trash2, Truck, Wallet, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { formatINR, placeOrder } from '../../lib/firestoreService';
-import type { CartItem, Coupon, Order, PaymentMethod, StoreSettings } from '../../lib/types';
+import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  ADDRESS_SYNC_EVENT,
+  formatFullAddressLine,
+  loadSavedAddresses,
+  upsertSavedAddress,
+  type AddressType,
+  type SavedAddress,
+} from '../../lib/addressBook';
+import { loadSaveForLater, saveSaveForLater } from '../../lib/customerHub';
+import { formatINR, placeOrder, savePrivateInfo } from '../../lib/firestoreService';
+import {
+  calculateCouponDiscount,
+  checkPincode,
+  getCouponBadgeText,
+  getSavedPincode,
+  type PincodeCheckResult,
+} from '../../lib/pincodeService';
+import {
+  fetchRazorpayConfig,
+  openRazorpayCheckout,
+  type RazorpayConfigStatus,
+} from '../../lib/razorpayClient';
+import type { CartItem, Coupon, Order, PaymentMethod, PaymentStatus, StoreSettings } from '../../lib/types';
 import { SafeImage } from '../ui/SafeImage';
 
 interface CartDrawerProps {
@@ -10,6 +32,9 @@ interface CartDrawerProps {
   items: CartItem[];
   coupons: Coupon[];
   settings: StoreSettings;
+  walletBalance?: number;
+  onSpendWallet?: (amount: number, label: string) => boolean;
+  onRestoreSavedItem?: (item: CartItem) => void;
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
   onRemoveItem: (productId: string) => void;
@@ -23,6 +48,9 @@ export function CartDrawer({
   items,
   coupons,
   settings,
+  walletBalance = 0,
+  onSpendWallet,
+  onRestoreSavedItem,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -31,20 +59,87 @@ export function CartDrawer({
   onToast,
 }: CartDrawerProps) {
   const { user, profile, privateInfo } = useAuth();
+  const { lang, t } = useLanguage();
   const [step, setStep] = useState<'bag' | 'checkout' | 'success'>('bag');
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(() => loadSavedAddresses(user?.uid));
+  const [addressType, setAddressType] = useState<AddressType>('Home');
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [landmark, setLandmark] = useState('');
   const [city, setCity] = useState('');
-  const [pincode, setPincode] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [pincode, setPincode] = useState(() => getSavedPincode());
+  const [saveToBook, setSaveToBook] = useState(true);
+  const [pinResult, setPinResult] = useState<PincodeCheckResult | null>(null);
+  const [pinLoading, setPinLoading] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('COD');
+  const [paymentChannel, setPaymentChannel] = useState<'COD' | 'UPI' | 'PhonePe/GPay' | 'Card' | 'NetBanking' | 'Wallet'>('COD');
+  const [deliverySpeed, setDeliverySpeed] = useState<'Express' | 'Same Day Motihari' | 'Next Day' | 'Shop Pickup Parewa'>('Express');
+  const [deliverySlot, setDeliverySlot] = useState<'Morning 7-11 AM' | 'Afternoon 12-4 PM' | 'Evening 4-8 PM'>('Evening 4-8 PM');
+  const [giftWrap, setGiftWrap] = useState(false);
+  const [savedForLater, setSavedForLater] = useState<CartItem[]>(() => loadSaveForLater());
   const [submitting, setSubmitting] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
+  const [razorpayConfig, setRazorpayConfig] = useState<RazorpayConfigStatus>({
+    configured: false,
+    keyId: null,
+    mode: 'unconfigured',
+  });
+
+  useEffect(() => {
+    const syncAddresses = () => setSavedAddresses(loadSavedAddresses(user?.uid));
+    syncAddresses();
+    window.addEventListener(ADDRESS_SYNC_EVENT, syncAddresses);
+    return () => window.removeEventListener(ADDRESS_SYNC_EVENT, syncAddresses);
+  }, [user?.uid, open]);
+
+  const applySavedAddress = (addr: SavedAddress) => {
+    setAddressType(addr.type);
+    setCustomerName(addr.fullName);
+    setPhone(addr.phone);
+    setAddress(addr.addressLine);
+    setLandmark(addr.landmark);
+    setCity(addr.city);
+    setStateName(addr.state);
+    setPincode(addr.pincode);
+    setPinResult({
+      pincode: addr.pincode,
+      serviceable: addr.deliveryAvailable,
+      city: addr.city,
+      district: addr.district,
+      state: addr.state,
+      codAvailable: addr.codAvailable ?? true,
+      expressAvailable: true,
+      estimatedDays: 3,
+      estimatedDate: addr.estimatedDate || '3 days',
+    });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    void fetchRazorpayConfig().then(setRazorpayConfig);
+    const activePin = pincode || getSavedPincode();
+    if (/^[1-9][0-9]{5}$/.test(activePin)) {
+      void checkPincode(activePin)
+        .then((res) => {
+          setPinResult(res);
+          if (!city) setCity(res.city);
+          if (!stateName) setStateName(res.state);
+        })
+        .catch(() => undefined);
+    }
+  }, [open]);
 
   useEffect(() => {
     if (open && step === 'success') {
+      return;
+    }
+    const def = savedAddresses.find((a) => a.isDefault) || savedAddresses[0];
+    if (def && !address) {
+      applySavedAddress(def);
       return;
     }
     if (profile?.displayName && !customerName) setCustomerName(profile.displayName);
@@ -52,21 +147,58 @@ export function CartDrawer({
     if (privateInfo?.address && !address) setAddress(privateInfo.address);
     if (privateInfo?.city && !city) setCity(privateInfo.city);
     if (privateInfo?.pincode && !pincode) setPincode(privateInfo.pincode);
-  }, [open, profile, privateInfo, customerName, phone, address, city, pincode, step]);
+  }, [open, profile, privateInfo, savedAddresses, customerName, phone, address, city, pincode, step]);
 
   if (!open) return null;
 
   const subtotal = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
-  const discount =
-    appliedCoupon && subtotal >= appliedCoupon.minOrder
-      ? Math.round((subtotal * appliedCoupon.discountPercent) / 100)
-      : 0;
+  const discount = calculateCouponDiscount(appliedCoupon, subtotal);
   const freeThreshold = settings.freeShippingThreshold ?? 499;
-  const shippingFee = subtotal === 0 || subtotal >= freeThreshold ? 0 : 49;
-  const total = Math.max(0, subtotal - discount + shippingFee);
+  const isPickup = deliverySpeed === 'Shop Pickup Parewa';
+  const shippingFee = subtotal === 0 || isPickup || subtotal >= freeThreshold ? 0 : 49;
+  const giftWrapFee = giftWrap && items.length > 0 ? 29 : 0;
+  const total = Math.max(0, subtotal - discount + shippingFee + giftWrapFee);
+  const freeProgressPct = Math.min(100, Math.round((subtotal / freeThreshold) * 100));
 
-  const handleApplyCoupon = () => {
-    const code = couponInput.trim().toUpperCase();
+  const handleMoveToSaved = (item: CartItem) => {
+    const nextSaved = [item, ...savedForLater.filter((x) => x.productId !== item.productId)];
+    setSavedForLater(nextSaved);
+    saveSaveForLater(nextSaved);
+    onRemoveItem(item.productId);
+    onToast(`Saved "${item.title}" for later.`);
+  };
+
+  const handleRestoreFromSaved = (item: CartItem) => {
+    const nextSaved = savedForLater.filter((x) => x.productId !== item.productId);
+    setSavedForLater(nextSaved);
+    saveSaveForLater(nextSaved);
+    onRestoreSavedItem?.(item);
+  };
+
+  const handleCheckPincode = async (overridePin?: string) => {
+    const clean = (overridePin ?? pincode).replace(/\D/g, '').slice(0, 6);
+    if (clean.length !== 6) return;
+    setPinLoading(true);
+    try {
+      const res = await checkPincode(clean);
+      setPinResult(res);
+      setCity(res.city);
+      setStateName(res.state);
+      setPincode(res.pincode);
+      onToast(
+        lang === 'hi'
+          ? `${res.city} (${res.pincode}) पर डिलीवरी ${res.estimatedDate}`
+          : `Delivery to ${res.city} (${res.pincode}) by ${res.estimatedDate}`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Enter a valid 6-digit pincode.');
+    } finally {
+      setPinLoading(false);
+    }
+  };
+
+  const applyCouponByCode = (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
     const match = coupons.find((c) => c.active && c.code.toUpperCase() === code);
     if (!match) {
       onToast('Coupon code not found or inactive.');
@@ -76,9 +208,12 @@ export function CartDrawer({
       onToast(`Add ${formatINR(match.minOrder - subtotal)} more to use ${match.code}.`);
       return;
     }
+    setCouponInput(match.code);
     setAppliedCoupon(match);
-    onToast(`Applied ${match.code} (${match.discountPercent}% off).`);
+    onToast(`Applied ${match.code} (${getCouponBadgeText(match)}).`);
   };
+
+  const handleApplyCoupon = () => applyCouponByCode(couponInput);
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,14 +227,78 @@ export function CartDrawer({
     }
     setSubmitting(true);
     try {
+      let paymentStatus: PaymentStatus = paymentMethod === 'COD' ? 'cod' : 'pending';
+      let razorpayOrderId: string | undefined;
+      let razorpayPaymentId: string | undefined;
+
+      if (paymentChannel === 'Wallet') {
+        if (!onSpendWallet || !onSpendWallet(total, `Order (${items.length} items)`)) {
+          onToast(`Insufficient BV Wallet balance (${formatINR(walletBalance)}). Add money in Wallet first.`);
+          setSubmitting(false);
+          return;
+        }
+        paymentStatus = 'paid';
+      } else if (paymentMethod !== 'COD') {
+        if (razorpayConfig.configured) {
+          const rzpResult = await openRazorpayCheckout({
+            amountInr: total,
+            customerName: customerName.trim(),
+            customerEmail: user.email || undefined,
+            customerPhone: phone.trim(),
+            receipt: `bv_${Date.now()}`,
+          });
+          paymentStatus = 'paid';
+          razorpayOrderId = rzpResult.razorpayOrderId;
+          razorpayPaymentId = rzpResult.razorpayPaymentId;
+        } else {
+          onToast(
+            'Razorpay keys not configured yet — order placed as Pay on Delivery / Manual UPI pending.'
+          );
+          paymentStatus = 'pending';
+        }
+      }
+
+      const fullAddressText = formatFullAddressLine({ addressLine: address, landmark });
+      if (saveToBook) {
+        const nextList = upsertSavedAddress(
+          {
+            type: addressType,
+            fullName: customerName.trim(),
+            phone: phone.trim(),
+            addressLine: address.trim(),
+            landmark: landmark.trim(),
+            pincode: pincode.trim(),
+            city: city.trim(),
+            district: pinResult?.district || city.trim(),
+            state: stateName.trim() || pinResult?.state || 'India',
+            isDefault: savedAddresses.length === 0,
+            deliveryAvailable: pinResult?.serviceable ?? true,
+            estimatedDate: pinResult?.estimatedDate,
+            codAvailable: pinResult?.codAvailable ?? true,
+          },
+          user.uid
+        );
+        setSavedAddresses(nextList);
+        void savePrivateInfo(user.uid, {
+          email: user.email || '',
+          phone: phone.trim(),
+          address: fullAddressText,
+          city: city.trim(),
+          pincode: pincode.trim(),
+        }).catch(() => undefined);
+      }
+
       const order = await placeOrder({
         customerId: user.uid,
         customerName: customerName.trim(),
         shippingPhone: phone.trim(),
-        shippingAddress: address.trim(),
+        shippingAddress: fullAddressText,
         shippingCity: city.trim(),
         pincode: pincode.trim(),
         paymentMethod,
+        paymentStatus,
+        razorpayOrderId,
+        razorpayPaymentId,
         subtotal,
         discount,
         shippingFee,
@@ -122,8 +321,12 @@ export function CartDrawer({
       setStep('success');
       setAppliedCoupon(null);
       setCouponInput('');
-    } catch {
-      onToast('Order could not be placed. Check your connection and try again.');
+    } catch (err) {
+      onToast(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Order could not be placed. Check your connection and try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -169,8 +372,23 @@ export function CartDrawer({
               <div className="mt-6 border border-[#EFDCE4] bg-[#FFFAFC] p-4 text-left text-sm">
                 <div className="flex justify-between py-1">
                   <span className="text-[#66585E]">Payment Method</span>
-                  <span className="font-medium text-[#2B2B2B]">{placedOrder.paymentMethod}</span>
+                  <span className="font-medium text-[#2B2B2B]">
+                    {placedOrder.paymentMethod}{' '}
+                    {placedOrder.paymentStatus === 'paid' && (
+                      <span className="ml-1 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                        Paid via Razorpay
+                      </span>
+                    )}
+                  </span>
                 </div>
+                {placedOrder.razorpayPaymentId && (
+                  <div className="flex justify-between py-1 text-xs">
+                    <span className="text-[#66585E]">Payment ID</span>
+                    <span className="font-mono font-semibold text-[#2B2B2B]">
+                      {placedOrder.razorpayPaymentId}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between py-1">
                   <span className="text-[#66585E]">Total Paid / Payable</span>
                   <span className="font-mono font-semibold text-[#2B2B2B] tabular-nums">
@@ -203,11 +421,21 @@ export function CartDrawer({
               </div>
             ) : (
               <div className="space-y-5">
-                {subtotal < freeThreshold && (
-                  <p className="bg-[#FFF0F6] px-3.5 py-2.5 text-xs text-[#732342]">
-                    Add <span className="font-mono font-semibold tabular-nums">{formatINR(freeThreshold - subtotal)}</span> more for free delivery.
-                  </p>
-                )}
+                <div className="rounded-xl bg-[#FFF0F6] px-3.5 py-2.5 text-xs text-[#732342]">
+                  {subtotal < freeThreshold ? (
+                    <p>
+                      Add <span className="font-mono font-semibold tabular-nums">{formatINR(freeThreshold - subtotal)}</span> more for FREE delivery.
+                    </p>
+                  ) : (
+                    <p className="font-semibold text-emerald-700">🎉 Free Delivery unlocked on this order!</p>
+                  )}
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#D41B5B] to-emerald-500 transition-all"
+                      style={{ width: `${freeProgressPct}%` }}
+                    />
+                  </div>
+                </div>
 
                 <div className="divide-y divide-[#EFDCE4]">
                   {items.map((item) => (
@@ -251,6 +479,15 @@ export function CartDrawer({
                             </span>
                             <button
                               type="button"
+                              onClick={() => handleMoveToSaved(item)}
+                              title="Save for later"
+                              className="cursor-pointer text-[#8B7B82] hover:text-[#D41B5B]"
+                              aria-label="Save for later"
+                            >
+                              <Bookmark className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onRemoveItem(item.productId)}
                               className="cursor-pointer text-[#8B7B82] hover:text-red-600"
                               aria-label="Remove item"
@@ -264,15 +501,50 @@ export function CartDrawer({
                   ))}
                 </div>
 
+                {/* Pincode & Delivery Date preview */}
+                <div className="border-t border-[#EFDCE4] pt-4">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#66585E]">
+                    <MapPin className="h-3.5 w-3.5 text-[#D41B5B]" />
+                    <span>{t('deliveryTo')}</span>
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={pincode}
+                      onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="847211"
+                      className="flex-1 border border-[#E2CCD5] px-3 py-2 font-mono text-sm tracking-wider outline-none focus:border-[#D41B5B]"
+                    />
+                    <button
+                      type="button"
+                      disabled={pinLoading}
+                      onClick={() => void handleCheckPincode()}
+                      className="cursor-pointer border border-[#2B2B2B] px-4 py-2 text-xs font-semibold text-[#2B2B2B] hover:bg-[#2B2B2B] hover:text-white disabled:opacity-60"
+                    >
+                      {pinLoading ? '...' : t('check')}
+                    </button>
+                  </div>
+                  {pinResult && (
+                    <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                      <Truck className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {t('deliveryBy')} {pinResult.estimatedDate} · {pinResult.city}, {pinResult.state}
+                      </span>
+                    </p>
+                  )}
+                </div>
+
                 {/* Coupon */}
                 <div className="border-t border-[#EFDCE4] pt-4">
-                  <label className="text-xs font-medium text-[#66585E]">Apply Promo Code</label>
+                  <label className="text-xs font-medium text-[#66585E]">{t('applyCoupon')}</label>
                   <div className="mt-2 flex gap-2">
                     <input
                       type="text"
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value)}
-                      placeholder="Try GLOW20 or BEAUTY10"
+                      placeholder="Try BITTU100 or GLOW20"
                       className="flex-1 border border-[#E2CCD5] px-3 py-2 text-sm uppercase outline-none focus:border-[#D41B5B]"
                     />
                     <button
@@ -280,13 +552,26 @@ export function CartDrawer({
                       onClick={handleApplyCoupon}
                       className="cursor-pointer border border-[#2B2B2B] px-4 py-2 text-xs font-semibold text-[#2B2B2B] hover:bg-[#2B2B2B] hover:text-white"
                     >
-                      Apply
+                      {t('apply')}
                     </button>
+                  </div>
+                  {/* Quick-tap coupon chips */}
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {coupons.filter((c) => c.active).slice(0, 4).map((cpn) => (
+                      <button
+                        key={cpn.id}
+                        type="button"
+                        onClick={() => applyCouponByCode(cpn.code)}
+                        className="cursor-pointer rounded-full border border-dashed border-[#D41B5B] bg-[#FFF5F9] px-2.5 py-1 font-mono text-[10px] font-bold text-[#D41B5B] hover:bg-[#FFD6E8]"
+                      >
+                        {cpn.code} · {getCouponBadgeText(cpn)}
+                      </button>
+                    ))}
                   </div>
                   {appliedCoupon && (
                     <div className="mt-2 flex items-center justify-between text-xs text-emerald-700">
                       <span>
-                        Applied {appliedCoupon.code} · {appliedCoupon.discountPercent}% off
+                        Applied {appliedCoupon.code} · {getCouponBadgeText(appliedCoupon)}
                       </span>
                       <button
                         type="button"
@@ -298,6 +583,57 @@ export function CartDrawer({
                     </div>
                   )}
                 </div>
+
+                {/* Gift Wrap & Share Cart (Features 90, 99, 100) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFDCE4] pt-4">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#2B2B2B]">
+                    <input
+                      type="checkbox"
+                      checked={giftWrap}
+                      onChange={(e) => setGiftWrap(e.target.checked)}
+                      className="accent-[#D41B5B]"
+                    />
+                    <Gift className="h-3.5 w-3.5 text-[#D41B5B]" />
+                    Gift Wrap (+₹29)
+                  </label>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `My BV Shop Cart (${items.length} items, ${formatINR(total)}): ${items
+                        .map((i) => `${i.title} x${i.quantity}`)
+                        .join(', ')}`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                  >
+                    <Share2 className="h-3 w-3" />
+                    Share Cart
+                  </a>
+                </div>
+
+                {/* Save For Later list */}
+                {savedForLater.length > 0 && (
+                  <div className="border-t border-[#EFDCE4] pt-4">
+                    <p className="text-xs font-bold text-[#66585E]">Saved For Later ({savedForLater.length})</p>
+                    <div className="mt-2 space-y-2">
+                      {savedForLater.map((sv) => (
+                        <div key={sv.productId} className="flex items-center justify-between gap-2 rounded-xl border border-[#EFDCE4] bg-[#FFFAFC] p-2 text-xs">
+                          <span className="truncate font-medium text-[#2B2B2B]">{sv.title}</span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="font-mono font-semibold">{formatINR(sv.price)}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreFromSaved(sv)}
+                              className="cursor-pointer rounded-full bg-[#D41B5B] px-2.5 py-0.5 text-[10px] font-bold text-white"
+                            >
+                              Move to Bag
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )
           ) : (
@@ -309,6 +645,63 @@ export function CartDrawer({
               >
                 ← Back to Bag
               </button>
+              {/* Saved Address Quick Picker */}
+              {savedAddresses.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#7A6A70]">
+                    {lang === 'hi' ? 'सेव किए गए पते चुनें' : 'Choose Saved Address'}
+                  </p>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {savedAddresses.map((addr) => (
+                      <button
+                        key={addr.id}
+                        type="button"
+                        onClick={() => applySavedAddress(addr)}
+                        className={`shrink-0 cursor-pointer rounded-xl border px-3 py-2 text-left text-[11px] transition-colors ${
+                          pincode === addr.pincode && address === addr.addressLine
+                            ? 'border-[#D41B5B] bg-[#FFF0F6]'
+                            : 'border-[#E2CCD5] bg-white hover:border-[#D41B5B]'
+                        }`}
+                      >
+                        <span className="font-bold text-[#2B2B2B]">
+                          {addr.type} {addr.isDefault ? '★' : ''}
+                        </span>
+                        <span className="block max-w-[140px] truncate text-[#66585E]">
+                          {addr.city}, {addr.pincode}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Home / Office / Other Address Type */}
+              <div>
+                <label className="block text-xs font-medium text-[#66585E]">
+                  {lang === 'hi' ? 'पते का प्रकार' : 'Address Type'}
+                </label>
+                <div className="mt-1.5 flex gap-2">
+                  {(['Home', 'Office', 'Other'] as AddressType[]).map((type) => {
+                    const Icon = type === 'Home' ? Home : type === 'Office' ? Briefcase : MapPin;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setAddressType(type)}
+                        className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-full border py-1.5 text-[11px] font-semibold ${
+                          addressType === type
+                            ? 'border-[#D41B5B] bg-[#D41B5B] text-white'
+                            : 'border-[#E2CCD5] text-[#5E4F55]'
+                        }`}
+                      >
+                        <Icon className="h-3 w-3" />
+                        <span>{type}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-[#66585E]">Full Name</label>
                 <input
@@ -326,22 +719,47 @@ export function CartDrawer({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   maxLength={20}
-                  placeholder="+91 98765 43210"
+                  placeholder="+91 82949 03200"
                   className="mt-1 w-full border border-[#E2CCD5] px-3 py-2.5 text-sm outline-none focus:border-[#D41B5B]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#66585E]">Delivery Address</label>
-                <textarea
-                  required
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  maxLength={300}
-                  placeholder="House / Flat, Street, Landmark"
-                  className="mt-1 w-full border border-[#E2CCD5] px-3 py-2.5 text-sm outline-none focus:border-[#D41B5B]"
-                />
+                <label className="block text-xs font-medium text-[#66585E]">PIN Code (auto-fills City &amp; State)</label>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    required
+                    inputMode="numeric"
+                    value={pincode}
+                    onChange={(e) => {
+                      const clean = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setPincode(clean);
+                      if (clean.length === 6) void handleCheckPincode(clean);
+                    }}
+                    maxLength={6}
+                    placeholder="845418"
+                    className="flex-1 border border-[#E2CCD5] px-3 py-2.5 font-mono text-sm outline-none focus:border-[#D41B5B]"
+                  />
+                  <button
+                    type="button"
+                    disabled={pinLoading || pincode.length !== 6}
+                    onClick={() => void handleCheckPincode()}
+                    className="cursor-pointer bg-[#2B2B2B] px-3.5 text-xs font-semibold text-white hover:bg-[#D41B5B] disabled:opacity-50"
+                  >
+                    {pinLoading ? '...' : t('check')}
+                  </button>
+                </div>
               </div>
+              {pinResult && (
+                <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <Truck className="h-3.5 w-3.5" />
+                    Delivery Available · {t('deliveryBy')} {pinResult.estimatedDate}
+                  </span>
+                  <span>
+                    {pinResult.city}, {pinResult.state}
+                  </span>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#66585E]">City</label>
@@ -354,34 +772,142 @@ export function CartDrawer({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#66585E]">PIN Code</label>
+                  <label className="block text-xs font-medium text-[#66585E]">State</label>
                   <input
-                    required
-                    value={pincode}
-                    onChange={(e) => setPincode(e.target.value)}
-                    maxLength={12}
+                    value={stateName}
+                    onChange={(e) => setStateName(e.target.value)}
+                    maxLength={80}
+                    placeholder="Bihar"
                     className="mt-1 w-full border border-[#E2CCD5] px-3 py-2.5 text-sm outline-none focus:border-[#D41B5B]"
                   />
                 </div>
               </div>
               <div>
+                <label className="block text-xs font-medium text-[#66585E]">Delivery Address</label>
+                <textarea
+                  required
+                  rows={2}
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  maxLength={300}
+                  placeholder="House / Flat, Village / Street"
+                  className="mt-1 w-full border border-[#E2CCD5] px-3 py-2.5 text-sm outline-none focus:border-[#D41B5B]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#66585E]">
+                  {lang === 'hi' ? 'लैंडमार्क (वैकल्पिक)' : 'Landmark (Optional)'}
+                </label>
+                <input
+                  value={landmark}
+                  onChange={(e) => setLandmark(e.target.value)}
+                  maxLength={140}
+                  placeholder="Near temple, school, main chowk"
+                  className="mt-1 w-full border border-[#E2CCD5] px-3 py-2.5 text-sm outline-none focus:border-[#D41B5B]"
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#5E4F55]">
+                <input
+                  type="checkbox"
+                  checked={saveToBook}
+                  onChange={(e) => setSaveToBook(e.target.checked)}
+                  className="accent-[#D41B5B]"
+                />
+                <span>
+                  {lang === 'hi' ? 'इस पते को Address Book में सेव करें' : 'Save this address to my Address Book'}
+                </span>
+              </label>
+              {/* Delivery Speed & Time Slot Picker (Features 124, 361-380) */}
+              <div className="space-y-2 rounded-xl border border-[#EFDCE4] bg-[#FFFAFC] p-3">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#7A6A70]">
+                  Delivery Mode & Time Slot
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(['Express', 'Same Day Motihari', 'Next Day', 'Shop Pickup Parewa'] as const).map((sp) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      onClick={() => setDeliverySpeed(sp)}
+                      className={`cursor-pointer rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                        deliverySpeed === sp
+                          ? 'border-[#D41B5B] bg-[#D41B5B] text-white'
+                          : 'border-[#E2CCD5] bg-white text-[#52454B]'
+                      }`}
+                    >
+                      {sp}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-1.5 pt-1">
+                  {(['Morning 7-11 AM', 'Afternoon 12-4 PM', 'Evening 4-8 PM'] as const).map((sl) => (
+                    <button
+                      key={sl}
+                      type="button"
+                      onClick={() => setDeliverySlot(sl)}
+                      className={`flex-1 cursor-pointer rounded-lg border px-1.5 py-1 text-[10px] font-semibold ${
+                        deliverySlot === sl
+                          ? 'border-[#2B2B2B] bg-[#2B2B2B] text-white'
+                          : 'border-[#E2CCD5] bg-white text-[#52454B]'
+                      }`}
+                    >
+                      {sl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
                 <label className="block text-xs font-medium text-[#66585E]">Payment Method</label>
                 <div className="mt-2 grid grid-cols-3 gap-2">
-                  {(['COD', 'UPI', 'Card'] as PaymentMethod[]).map((method) => (
+                  {(
+                    [
+                      { id: 'COD', label: 'COD', method: 'COD' },
+                      { id: 'UPI', label: 'UPI (82949...)', method: 'UPI' },
+                      { id: 'PhonePe/GPay', label: 'PhonePe/GPay', method: 'UPI' },
+                      { id: 'Card', label: 'Card / EMI', method: 'Card' },
+                      { id: 'NetBanking', label: 'Net Banking', method: 'Card' },
+                      { id: 'Wallet', label: `Wallet ${formatINR(walletBalance)}`, method: 'UPI' },
+                    ] as const
+                  ).map((opt) => (
                     <button
-                      key={method}
+                      key={opt.id}
                       type="button"
-                      onClick={() => setPaymentMethod(method)}
-                      className={`cursor-pointer border py-2.5 text-xs font-semibold transition-colors ${
-                        paymentMethod === method
+                      onClick={() => {
+                        setPaymentChannel(opt.id);
+                        setPaymentMethod(opt.method);
+                      }}
+                      className={`inline-flex cursor-pointer items-center justify-center gap-1 border px-1.5 py-2.5 text-[11px] font-semibold transition-colors ${
+                        paymentChannel === opt.id
                           ? 'border-[#D41B5B] bg-[#FFF0F6] text-[#D41B5B]'
                           : 'border-[#E2CCD5] text-[#2B2B2B] hover:border-[#D41B5B]'
                       }`}
                     >
-                      {method === 'COD' ? 'Cash on Delivery' : method}
+                      {opt.id === 'Wallet' && <Wallet className="h-3 w-3 shrink-0" />}
+                      <span className="truncate">{opt.label}</span>
                     </button>
                   ))}
                 </div>
+                {total >= 499 && (
+                  <p className="mt-2 text-[11px] font-medium text-[#66585E]">
+                    EMI option available: <strong>3 × {formatINR(Math.ceil(total / 3))}/mo</strong> no-cost estimate.
+                  </p>
+                )}
+                {paymentMethod !== 'COD' && paymentChannel !== 'Wallet' && (
+                  <div
+                    className={`mt-2.5 flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${
+                      razorpayConfig.configured
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-amber-200 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {razorpayConfig.configured
+                        ? `Razorpay ${razorpayConfig.mode === 'live' ? 'Live' : 'Test'} Checkout active — server-verified UPI & Card payment.`
+                        : 'Razorpay Checkout ready — add RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET in Settings → Secrets to collect live payments.'}
+                    </span>
+                  </div>
+                )}
               </div>
             </form>
           )}
@@ -398,6 +924,12 @@ export function CartDrawer({
                 <div className="flex justify-between text-emerald-700">
                   <span>Discount ({appliedCoupon?.code})</span>
                   <span className="font-mono tabular-nums">−{formatINR(discount)}</span>
+                </div>
+              )}
+              {giftWrapFee > 0 && (
+                <div className="flex justify-between text-[#66585E]">
+                  <span>Gift Wrap</span>
+                  <span className="font-mono tabular-nums">+{formatINR(giftWrapFee)}</span>
                 </div>
               )}
               <div className="flex justify-between text-[#66585E]">
@@ -433,7 +965,13 @@ export function CartDrawer({
                 disabled={submitting}
                 className="mt-4 w-full cursor-pointer bg-[#D41B5B] py-3 text-sm font-semibold text-white transition-colors hover:bg-[#B8164E] disabled:opacity-60"
               >
-                {submitting ? 'Placing Order...' : `Confirm Order · ${formatINR(total)}`}
+                {submitting
+                  ? paymentMethod !== 'COD' && razorpayConfig.configured
+                    ? 'Opening Razorpay...'
+                    : 'Placing Order...'
+                  : paymentMethod !== 'COD' && razorpayConfig.configured
+                  ? `Pay with Razorpay · ${formatINR(total)}`
+                  : `Confirm Order · ${formatINR(total)}`}
               </button>
             )}
           </div>

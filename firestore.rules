@@ -14,7 +14,10 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        (request.auth.token.firebase.sign_in_provider == 'phone' && request.auth.token.phone_number != null)
+      );
     }
 
     function isOwner(uid) {
@@ -34,12 +37,16 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email == 'bittukumarparewa91029@gmail.com';
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'bittukumarparewa91029@gmail.com';
     }
 
     function isAdmin() {
       return isBootstrappedAdmin() || (
-        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
@@ -154,7 +161,7 @@ service cloud.firestore {
 
     function isValidOrder(data) {
       return data.keys().hasAll(['orderNumber', 'customerId', 'customerName', 'shippingPhone', 'shippingAddress', 'shippingCity', 'pincode', 'paymentMethod', 'subtotal', 'discount', 'shippingFee', 'total', 'status', 'items', 'sellerIds', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['orderNumber', 'customerId', 'customerName', 'shippingPhone', 'shippingAddress', 'shippingCity', 'pincode', 'paymentMethod', 'subtotal', 'discount', 'shippingFee', 'total', 'couponCode', 'status', 'items', 'sellerIds', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['orderNumber', 'customerId', 'customerName', 'shippingPhone', 'shippingAddress', 'shippingCity', 'pincode', 'paymentMethod', 'paymentStatus', 'razorpayOrderId', 'razorpayPaymentId', 'subtotal', 'discount', 'shippingFee', 'total', 'couponCode', 'status', 'items', 'sellerIds', 'createdAt', 'updatedAt']) &&
         data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 32 && data.orderNumber.matches('^[a-zA-Z0-9_\\-]+$') &&
         isValidId(data.customerId) &&
         isNonEmptyString(data.customerName, 1, 120) &&
@@ -163,6 +170,9 @@ service cloud.firestore {
         isNonEmptyString(data.shippingCity, 2, 80) &&
         isNonEmptyString(data.pincode, 4, 12) &&
         data.paymentMethod in ['UPI', 'COD', 'Card'] &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['pending', 'paid', 'cod', 'failed']) &&
+        isOptionalString(data, 'razorpayOrderId', 64) &&
+        isOptionalString(data, 'razorpayPaymentId', 64) &&
         data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 5000000 &&
         data.discount is number && data.discount >= 0 && data.discount <= data.subtotal &&
         data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 5000 &&

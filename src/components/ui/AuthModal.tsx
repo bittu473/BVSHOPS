@@ -89,9 +89,15 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
     isAdmin,
     authBusy,
     authError,
+    otpSent,
+    clearAuthError,
+    setRememberPersistence,
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
+    sendPhoneOtp,
+    confirmPhoneOtp,
+    resetOtpState,
     sendPasswordReset,
     signOutUser,
   } = useAuth();
@@ -116,9 +122,10 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
   const [showRegConfirm, setShowRegConfirm] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
 
-  // OTP state
-  const [otpDigits, setOtpDigits] = useState(['1', '2', '3', '4', '', '']);
-  const [timer, setTimer] = useState(30);
+  // OTP state (real Firebase Phone Auth)
+  const [otpPhone, setOtpPhone] = useState('8294903200');
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
+  const [timer, setTimer] = useState(0);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   // Forgot & Reset state
@@ -148,7 +155,7 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
   const regStrength = calcStrength(regPw);
   const resetStrength = calcStrength(resetNewPw);
   const dobAdult = isAdultDob(regDob);
-  const otpTarget = regEmail.trim() || forgotEmail.trim() || (loginId.includes('@') ? loginId : 'rahul@gmail.com');
+  const otpTarget = `+91 ${otpPhone.replace(/\D/g, '').slice(-10) || 'XXXXXXXXXX'}`;
 
   const handleGoogleSignIn = async () => {
     setNotice('');
@@ -371,7 +378,9 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
         {authError && (
           <div className="relative mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
             <p>{authError}</p>
-            {authError.toLowerCase().includes('not enabled') && (
+            {(authError.toLowerCase().includes('not enabled') ||
+              authError.toLowerCase().includes('billing') ||
+              authError.toLowerCase().includes('blaze')) && (
               <button
                 type="button"
                 disabled={authBusy}
@@ -389,6 +398,8 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
             {notice}
           </p>
         )}
+        {/* Invisible Firebase reCAPTCHA mount for real Phone OTP */}
+        <div id="bv-recaptcha-container" className="h-0 overflow-hidden" />
 
         {/* SCREEN 1: USER LOGIN */}
         {screen === 'login' && (
@@ -461,7 +472,10 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
                   <input
                     type="checkbox"
                     checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
+                    onChange={(e) => {
+                      setRememberMe(e.target.checked);
+                      void setRememberPersistence(e.target.checked);
+                    }}
                     className="accent-[#7C3AED]"
                   />
                   Remember Me
@@ -504,8 +518,12 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
               <button
                 type="button"
                 onClick={() => {
-                  setTimer(30);
-                  setNotice(`6-digit verification code preview prepared for ${loginId || '8294903200'}.`);
+                  clearAuthError();
+                  resetOtpState();
+                  const digits = loginId.replace(/\D/g, '').slice(-10);
+                  if (digits.length === 10) setOtpPhone(digits);
+                  setOtpDigits(['', '', '', '', '', '']);
+                  setNotice('Enter your 10-digit mobile number and tap Send OTP to receive a real SMS code via Firebase.');
                   setScreen('otp');
                 }}
                 className="cursor-pointer whitespace-nowrap rounded-full bg-[#7C3AED] px-3 py-1.5 text-[11px] font-bold text-white"
@@ -792,20 +810,59 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
           </div>
         )}
 
-        {/* SCREEN 3: OTP VERIFICATION */}
+        {/* SCREEN 3: REAL FIREBASE PHONE OTP VERIFICATION */}
         {screen === 'otp' && (
           <div className="relative mt-6 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#7C3AED] via-[#E91E63] to-[#F59E0B] text-white shadow-md">
               <ShieldCheck className="h-7 w-7" />
             </div>
             <h2 className="mt-4 font-display text-3xl font-bold text-[#141932]">
-              OTP Verification
+              Mobile OTP Login
             </h2>
             <p className="mt-1.5 text-xs text-[#5A4B51]">
-              Enter the 6-digit code sent to <strong className="text-[#141932]">{otpTarget}</strong>
+              {otpSent ? (
+                <>
+                  Enter the 6-digit SMS code sent to <strong className="text-[#141932]">{otpTarget}</strong>
+                </>
+              ) : (
+                'Enter your 10-digit Indian mobile number to receive a real Firebase SMS OTP.'
+              )}
             </p>
 
-            <div className="mt-6 flex justify-center gap-2">
+            {/* Real Mobile Number Input + Send OTP */}
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#EAE0F2] bg-white px-3 py-2 shadow-2xs">
+              <Phone className="h-4 w-4 shrink-0 text-[#16A34A]" />
+              <span className="border-r border-[#EAE0F2] pr-2 text-xs font-bold text-[#5A4B51]">+91</span>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                value={otpPhone}
+                onChange={(e) => setOtpPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                placeholder="10-digit mobile number"
+                className="w-full bg-transparent font-mono text-sm text-[#141932] outline-none"
+              />
+              <button
+                type="button"
+                disabled={authBusy || otpPhone.replace(/\D/g, '').length !== 10 || (otpSent && timer > 0)}
+                onClick={async () => {
+                  setNotice('');
+                  clearAuthError();
+                  const e164 = `+91${otpPhone.replace(/\D/g, '').slice(-10)}`;
+                  const ok = await sendPhoneOtp(e164, 'bv-recaptcha-container');
+                  if (ok) {
+                    setOtpDigits(['', '', '', '', '', '']);
+                    setTimer(30);
+                    setNotice(`Real SMS OTP dispatched to ${e164} via Firebase Phone Auth.`);
+                  }
+                }}
+                className="cursor-pointer whitespace-nowrap rounded-full bg-[#7C3AED] px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50"
+              >
+                {authBusy ? 'Sending...' : otpSent ? (timer > 0 ? `${timer}s` : 'Resend') : 'Send OTP'}
+              </button>
+            </div>
+
+            <div className="mt-5 flex justify-center gap-2">
               {otpDigits.map((digit, i) => (
                 <input
                   key={i}
@@ -829,40 +886,60 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
               ))}
             </div>
 
-            <div className="mt-4 flex items-center justify-center gap-2 text-xs text-[#5A4B51]">
-              <span>Didn&apos;t receive the code?</span>
-              <button
-                type="button"
-                disabled={timer > 0}
-                onClick={() => {
-                  setTimer(30);
-                  setNotice(`New verification code sent to ${otpTarget}.`);
-                }}
-                className="cursor-pointer font-bold text-[#7C3AED] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Resend OTP
-              </button>
-              <span className="rounded-full bg-[#F3EBF8] px-2 py-0.5 font-mono text-[11px] font-bold text-[#D41B5B]">
-                00:{String(timer).padStart(2, '0')}
-              </span>
-            </div>
+            {otpSent && (
+              <div className="mt-4 flex items-center justify-center gap-2 text-xs text-[#5A4B51]">
+                <span>Didn&apos;t receive SMS?</span>
+                <button
+                  type="button"
+                  disabled={timer > 0 || authBusy}
+                  onClick={async () => {
+                    const e164 = `+91${otpPhone.replace(/\D/g, '').slice(-10)}`;
+                    const ok = await sendPhoneOtp(e164, 'bv-recaptcha-container');
+                    if (ok) {
+                      setTimer(30);
+                      setNotice(`New SMS OTP sent to ${e164}.`);
+                    }
+                  }}
+                  className="cursor-pointer font-bold text-[#7C3AED] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Resend OTP
+                </button>
+                <span className="rounded-full bg-[#F3EBF8] px-2 py-0.5 font-mono text-[11px] font-bold text-[#D41B5B]">
+                  00:{String(timer).padStart(2, '0')}
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={authBusy || otpDigits.join('').length !== 6 || !otpSent}
+              onClick={async () => {
+                setNotice('');
+                const ok = await confirmPhoneOtp(otpDigits.join(''));
+                if (ok) {
+                  onSuccess?.();
+                  onClose();
+                }
+              }}
+              className="mt-5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#7C3AED] via-[#E91E63] to-[#F59E0B] py-3.5 text-sm font-bold text-white shadow-lg disabled:opacity-50"
+            >
+              {authBusy ? 'Verifying OTP...' : 'Verify OTP & Sign In'}
+              <ArrowRight className="h-4 w-4" />
+            </button>
 
             <button
               type="button"
               disabled={authBusy}
-              onClick={() => {
-                setNotice('Completing secure verification via Google Sign-In...');
-                void handleGoogleSignIn();
-              }}
-              className="mt-6 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#7C3AED] via-[#E91E63] to-[#F59E0B] py-3.5 text-sm font-bold text-white shadow-lg"
+              onClick={() => void handleGoogleSignIn()}
+              className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#E2D9EE] bg-white py-2.5 text-xs font-bold text-[#141932] hover:bg-[#FAF7FF]"
             >
-              {authBusy ? 'Verifying...' : 'Verify'}
-              <ArrowRight className="h-4 w-4" />
+              <GoogleGlyph />
+              Or Continue with Google (Instant)
             </button>
 
-            <p className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
+            <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Secure Verification
+              Powered by Firebase Phone Authentication
             </p>
           </div>
         )}

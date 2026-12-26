@@ -285,6 +285,26 @@ export const ORIGINAL_CATALOG_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>
 
 export const INITIAL_COUPONS: Omit<Coupon, 'createdAt' | 'updatedAt'>[] = [
   {
+    id: 'coupon-bittu100',
+    code: 'BITTU100',
+    sellerId: OFFICIAL_SELLER_ID,
+    discountPercent: 25,
+    minOrder: 299,
+    active: true,
+    description: 'Flat ₹100 OFF on orders above ₹299',
+    usageCount: 0,
+  },
+  {
+    id: 'coupon-bvshop50',
+    code: 'BVSHOP50',
+    sellerId: OFFICIAL_SELLER_ID,
+    discountPercent: 20,
+    minOrder: 199,
+    active: true,
+    description: 'Flat ₹50 OFF & Referral Code on orders ₹199+',
+    usageCount: 0,
+  },
+  {
     id: 'coupon-glow20',
     code: 'GLOW20',
     sellerId: OFFICIAL_SELLER_ID,

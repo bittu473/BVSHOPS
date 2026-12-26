@@ -1,7 +1,19 @@
-import { useState } from 'react';
-import { Heart, ShoppingBag, Star, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BellRing, Camera, Heart, MapPin, Play, Share2, ShoppingBag, Star, Store, Truck, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  compressImageFileToDataUrl,
+  loadReviewPhotosMap,
+  saveReviewPhotos,
+} from '../../lib/customerExtras';
+import { loadFollowedShops, toggleFollowedShop } from '../../lib/customerHub';
 import { addReview, formatDateShort, formatINR } from '../../lib/firestoreService';
+import {
+  checkPincode,
+  getSavedPincode,
+  type PincodeCheckResult,
+} from '../../lib/pincodeService';
 import type { Product, Review } from '../../lib/types';
 import { SafeImage } from '../ui/SafeImage';
 
@@ -11,6 +23,7 @@ interface ProductModalProps {
   isWishlisted: boolean;
   onClose: () => void;
   onAddToCart: (product: Product, qty: number) => void;
+  onBuyNow?: (product: Product, qty: number) => void;
   onToggleWishlist: (product: Product) => void;
   onReviewAdded: (review: Review) => void;
   onRequireAuth: () => void;
@@ -23,16 +36,49 @@ export function ProductModal({
   isWishlisted,
   onClose,
   onAddToCart,
+  onBuyNow,
   onToggleWishlist,
   onReviewAdded,
   onRequireAuth,
   onToast,
 }: ProductModalProps) {
   const { user, profile } = useAuth();
+  const { lang, t } = useLanguage();
   const [qty, setQty] = useState(1);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
+  const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
+  const [reviewPhotosMap, setReviewPhotosMap] = useState<Record<string, string[]>>(() =>
+    loadReviewPhotosMap()
+  );
+  const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const [pinInput, setPinInput] = useState(() => getSavedPincode());
+  const [pinResult, setPinResult] = useState<PincodeCheckResult | null>(null);
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinError, setPinError] = useState('');
+  const [followedShops, setFollowedShops] = useState<string[]>(() => loadFollowedShops());
+  const [priceAlertOn, setPriceAlertOn] = useState(false);
+  const [selectedVariant, setSelectedVariant] = useState('');
+  const [showVideoDemo, setShowVideoDemo] = useState(false);
+
+  useEffect(() => {
+    if (!product) return;
+    setReviewPhotosMap(loadReviewPhotosMap());
+    setFollowedShops(loadFollowedShops());
+    setSelectedVariant(product.shadeOrSize || 'Standard');
+    setPriceAlertOn(false);
+    setShowVideoDemo(false);
+    const saved = getSavedPincode();
+    setPinInput(saved);
+    void checkPincode(saved)
+      .then((res) => {
+        setPinResult(res);
+        setPinError('');
+      })
+      .catch(() => undefined);
+  }, [product?.id]);
 
   if (!product) return null;
 
@@ -41,6 +87,37 @@ export function ProductModal({
     product.mrp > product.price
       ? Math.round(((product.mrp - product.price) / product.mrp) * 100)
       : 0;
+
+  const handleCheckPin = async () => {
+    setPinError('');
+    setPinLoading(true);
+    try {
+      const res = await checkPincode(pinInput);
+      setPinResult(res);
+      onToast(
+        lang === 'hi'
+          ? `${res.city} (${res.pincode}) पर डिलीवरी ${res.estimatedDate} तक`
+          : `Delivery to ${res.city} (${res.pincode}) by ${res.estimatedDate}`
+      );
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'Enter a valid 6-digit pincode.');
+    } finally {
+      setPinLoading(false);
+    }
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).slice(0, 3 - pendingPhotos.length);
+    if (!files.length) return;
+    try {
+      const compressed = await Promise.all(files.map((f) => compressImageFileToDataUrl(f, 520, 0.72)));
+      setPendingPhotos((prev) => [...prev, ...compressed].slice(0, 3));
+    } catch {
+      onToast('Could not read one of the photos. Try JPG or PNG.');
+    } finally {
+      e.target.value = '';
+    }
+  };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,9 +140,14 @@ export function ProductModal({
         rating,
         comment: comment.trim(),
       });
+      if (pendingPhotos.length > 0) {
+        saveReviewPhotos(created.id, pendingPhotos);
+        setReviewPhotosMap((prev) => ({ ...prev, [created.id]: pendingPhotos.slice(0, 3) }));
+      }
       onReviewAdded(created);
       setComment('');
       setRating(5);
+      setPendingPhotos([]);
       onToast('Thank you — your review is live.');
     } catch {
       onToast('Could not submit review. Please try again.');
@@ -94,20 +176,64 @@ export function ProductModal({
         <div className="grid grid-cols-1 md:grid-cols-2">
           {/* Left gallery column */}
           <div className="flex flex-col justify-between bg-[#FFF7FA] p-6 md:p-8">
-            <div className="overflow-hidden border border-[#F2E0E8] bg-white">
+            <div className="relative overflow-hidden border border-[#F2E0E8] bg-white">
               <SafeImage
                 src={product.image}
                 alt={product.title}
                 fallbackLabel={product.title}
-                className="aspect-square w-full object-cover"
+                className="aspect-square w-full cursor-zoom-in object-cover transition-transform duration-300 hover:scale-110"
               />
+              <button
+                type="button"
+                onClick={() => setShowVideoDemo((v) => !v)}
+                className="absolute bottom-3 left-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#D41B5B]"
+              >
+                <Play className="h-3.5 w-3.5 fill-white" />
+                {showVideoDemo ? 'Hide Video Guide' : 'Tutorial Video'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomPhoto(product.image)}
+                className="absolute bottom-3 right-3 cursor-pointer rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-[#2B2B2B] shadow-sm hover:bg-white"
+              >
+                Zoom
+              </button>
             </div>
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[#66585E]">
-              <span>Sold by {product.sellerName}</span>
-              <span aria-hidden="true">·</span>
-              <span>Quality checked</span>
-              <span aria-hidden="true">·</span>
-              <span>Fast dispatch</span>
+            {showVideoDemo && (
+              <div className="mt-3 rounded-xl border border-[#EFDCE4] bg-white p-3 text-xs text-[#52454B]">
+                <p className="font-bold text-[#D41B5B]">How To Apply · Quick Tutorial</p>
+                <p className="mt-1">
+                  1. Cleanse face / area gently. 2. Apply 2–3 drops or thin even layer. 3. Pat softly until absorbed for daily glow.
+                </p>
+              </div>
+            )}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#66585E]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>Sold by {product.sellerName}</span>
+                <span aria-hidden="true">·</span>
+                <span>Quality checked</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = toggleFollowedShop(product.sellerName || 'BV Shop Official');
+                  setFollowedShops(next);
+                  const isNowFollowing = next.includes(product.sellerName || 'BV Shop Official');
+                  onToast(
+                    isNowFollowing
+                      ? `Following ${product.sellerName || 'BV Shop Official'}`
+                      : `Unfollowed ${product.sellerName || 'BV Shop Official'}`
+                  );
+                }}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                  followedShops.includes(product.sellerName || 'BV Shop Official')
+                    ? 'border-[#D41B5B] bg-[#D41B5B] text-white'
+                    : 'border-[#E2CCD5] bg-white text-[#D41B5B] hover:border-[#D41B5B]'
+                }`}
+              >
+                <Store className="h-3 w-3" />
+                {followedShops.includes(product.sellerName || 'BV Shop Official') ? 'Following' : 'Follow Shop'}
+              </button>
             </div>
           </div>
 
@@ -161,8 +287,73 @@ export function ProductModal({
 
               <p className="mt-5 text-sm leading-relaxed text-[#52454B]">{product.description}</p>
 
-              {/* Quantity and primary CTA */}
-              <div className="mt-6 flex items-center gap-3">
+              {/* Shade / Size Quick Picker (Features 66, 290) */}
+              <div className="mt-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#66585E]">
+                  {lang === 'hi' ? 'शेड / साइज़ चुनें' : 'Select Shade / Size'}
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {(product.category === 'Makeup'
+                    ? [product.shadeOrSize || 'Rose Pink', 'Nude Glow', 'Berry Wine', 'Coral Velvet']
+                    : [product.shadeOrSize || 'Standard', 'Trial Pack', 'Value Combo']
+                  )
+                    .filter(Boolean)
+                    .map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setSelectedVariant(v)}
+                        className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                          selectedVariant === v
+                            ? 'border-[#D41B5B] bg-[#FFF0F6] text-[#D41B5B]'
+                            : 'border-[#E2CCD5] bg-white text-[#52454B] hover:border-[#D41B5B]'
+                        }`}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              {/* How To Use + Social Share + Price Drop Alert */}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `Check out ${product.title} at just ${formatINR(product.price)} on BV Shop! bittubhaishop.netlify.app`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Share WhatsApp
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriceAlertOn((prev) => {
+                      const next = !prev;
+                      onToast(
+                        next
+                          ? `Price drop alert ON for ${product.title}`
+                          : 'Price drop alert turned off.'
+                      );
+                      return next;
+                    });
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold ${
+                    priceAlertOn
+                      ? 'border-amber-400 bg-amber-50 text-amber-800'
+                      : 'border-[#E2CCD5] bg-white text-[#52454B] hover:border-[#D41B5B]'
+                  }`}
+                >
+                  <BellRing className="h-3.5 w-3.5" />
+                  {priceAlertOn ? 'Alert Active' : 'Price Drop Alert'}
+                </button>
+              </div>
+
+              {/* Quantity and primary CTAs */}
+              <div className="mt-6 flex flex-wrap items-center gap-2.5">
                 <div className="flex items-center border border-[#E2CCD5]">
                   <button
                     type="button"
@@ -190,10 +381,26 @@ export function ProductModal({
                     onAddToCart(product, qty);
                     onClose();
                   }}
-                  className="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 bg-[#D41B5B] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#B8164E] disabled:opacity-50"
+                  className="flex h-11 flex-1 min-w-[125px] cursor-pointer items-center justify-center gap-2 border border-[#D41B5B] bg-white px-4 text-sm font-semibold text-[#D41B5B] transition-colors hover:bg-[#FFF0F6] disabled:opacity-50"
                 >
                   <ShoppingBag className="h-4 w-4" />
-                  Add to Bag
+                  Add to Cart
+                </button>
+
+                <button
+                  type="button"
+                  disabled={product.stock <= 0}
+                  onClick={() => {
+                    if (onBuyNow) {
+                      onBuyNow(product, qty);
+                    } else {
+                      onAddToCart(product, qty);
+                    }
+                    onClose();
+                  }}
+                  className="flex h-11 flex-1 min-w-[115px] cursor-pointer items-center justify-center gap-2 bg-[#D41B5B] px-4 text-sm font-bold text-white transition-colors hover:bg-[#B8164E] disabled:opacity-50"
+                >
+                  Buy Now
                 </button>
 
                 <button
@@ -209,6 +416,46 @@ export function ProductModal({
                   <Heart className={`h-4 w-4 ${isWishlisted ? 'fill-[#D41B5B]' : ''}`} />
                 </button>
               </div>
+
+              {/* Pincode & Estimated Delivery Checker */}
+              <div className="mt-5 rounded-xl border border-[#EFDCE4] bg-[#FFFAFC] p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#2B2B2B]">
+                  <MapPin className="h-3.5 w-3.5 text-[#D41B5B]" />
+                  <span>{lang === 'hi' ? 'पिनकोड डिलीवरी चेक करें' : 'Check Delivery & COD'}</span>
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="847211"
+                    className="flex-1 border border-[#E2CCD5] bg-white px-3 py-2 font-mono text-xs font-semibold tracking-wider outline-none focus:border-[#D41B5B]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCheckPin()}
+                    disabled={pinLoading}
+                    className="cursor-pointer bg-[#2B2B2B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D41B5B] disabled:opacity-60"
+                  >
+                    {pinLoading ? '...' : t('check')}
+                  </button>
+                </div>
+                {pinError && <p className="mt-1.5 text-[11px] font-medium text-red-600">{pinError}</p>}
+                {pinResult && !pinError && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#52454B]">
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                      <Truck className="h-3.5 w-3.5" />
+                      {t('deliveryBy')} {pinResult.estimatedDate}
+                    </span>
+                    <span>
+                      {pinResult.city}, {pinResult.state} ·{' '}
+                      <strong>{pinResult.codAvailable ? t('codAvailable') : 'Prepaid'}</strong>
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -216,37 +463,80 @@ export function ProductModal({
         {/* Reviews section */}
         <div className="border-t border-[#F2E0E8] bg-[#FFFAFC] p-6 md:p-8">
           <h3 className="font-display text-xl font-semibold text-[#2B2B2B]">
-            Customer Reviews ({productReviews.length})
+            {t('customerReviews')} ({productReviews.length})
           </h3>
 
           <form onSubmit={handleReviewSubmit} className="mt-4 grid gap-3 border-b border-[#EFDCE4] pb-6">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-xs font-medium text-[#66585E]">Your rating:</span>
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    onClick={() => setRating(star)}
-                    className="cursor-pointer p-0.5"
-                    aria-label={`Rate ${star} stars`}
-                  >
-                    <Star
-                      className={`h-4 w-4 ${
-                        star <= rating ? 'fill-[#E6A100] text-[#E6A100]' : 'text-[#D4C3CA]'
-                      }`}
-                    />
-                  </button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-medium text-[#66585E]">
+                  {lang === 'hi' ? 'आपकी रेटिंग:' : 'Your rating:'}
+                </span>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setRating(star)}
+                      className="cursor-pointer p-0.5"
+                      aria-label={`Rate ${star} stars`}
+                    >
+                      <Star
+                        className={`h-4 w-4 ${
+                          star <= rating ? 'fill-[#E6A100] text-[#E6A100]' : 'text-[#D4C3CA]'
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Photo upload trigger (up to 3 photos) */}
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#E2CCD5] bg-white px-3 py-1.5 text-xs font-semibold text-[#D41B5B] hover:border-[#D41B5B] hover:bg-[#FFF0F6]">
+                <Camera className="h-3.5 w-3.5" />
+                <span>{t('addPhotos')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={pendingPhotos.length >= 3}
+                  onChange={(e) => void handlePhotoUpload(e)}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {pendingPhotos.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {pendingPhotos.map((src, idx) => (
+                  <div key={idx} className="relative h-16 w-16 overflow-hidden rounded-lg border border-[#E2CCD5]">
+                    <img src={src} alt={`Upload ${idx + 1}`} className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setPendingPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove photo"
+                      className="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
                 ))}
               </div>
-            </div>
+            )}
+
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 maxLength={600}
-                placeholder={user ? 'Share your experience with this formula...' : 'Sign in to post a review...'}
+                placeholder={
+                  user
+                    ? lang === 'hi'
+                      ? 'अपना अनुभव लिखें...'
+                      : 'Share your experience with this formula...'
+                    : 'Sign in to post a review...'
+                }
                 className="flex-1 border border-[#E2CCD5] bg-white px-3.5 py-2.5 text-sm text-[#2B2B2B] outline-none focus:border-[#D41B5B]"
               />
               <button
@@ -254,38 +544,73 @@ export function ProductModal({
                 disabled={submitting}
                 className="cursor-pointer whitespace-nowrap bg-[#2B2B2B] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#D41B5B] disabled:opacity-60"
               >
-                {submitting ? 'Posting...' : user ? 'Post Review' : 'Sign In to Review'}
+                {submitting ? 'Posting...' : user ? t('postReview') : 'Sign In to Review'}
               </button>
             </div>
           </form>
 
           {productReviews.length === 0 ? (
-            <p className="mt-5 text-sm text-[#66585E]">No reviews yet. Be the first to share your notes.</p>
+            <p className="mt-5 text-sm text-[#66585E]">
+              {lang === 'hi' ? 'अभी कोई रिव्यू नहीं है।' : 'No reviews yet. Be the first to share your notes.'}
+            </p>
           ) : (
             <div className="mt-5 divide-y divide-[#EFDCE4]">
-              {productReviews.map((rev) => (
-                <div key={rev.id} className="py-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm">
-                      <span className="font-semibold text-[#2B2B2B]">{rev.authorName}</span>
-                      <span aria-hidden="true" className="text-[#B8A5AD]">·</span>
-                      <span className="font-mono text-xs text-[#66585E] tabular-nums">{rev.rating}/5</span>
+              {productReviews.map((rev) => {
+                const photos = reviewPhotosMap[rev.id] || [];
+                return (
+                  <div key={rev.id} className="py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-sm">
+                        <span className="font-semibold text-[#2B2B2B]">{rev.authorName}</span>
+                        <span aria-hidden="true" className="text-[#B8A5AD]">·</span>
+                        <span className="font-mono text-xs text-[#66585E] tabular-nums">{rev.rating}/5</span>
+                      </div>
+                      <span className="text-xs text-[#8B7B82]">{formatDateShort(rev.createdAt)}</span>
                     </div>
-                    <span className="text-xs text-[#8B7B82]">{formatDateShort(rev.createdAt)}</span>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#52454B]">{rev.comment}</p>
+                    {photos.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {photos.map((photo, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setZoomPhoto(photo)}
+                            className="h-16 w-16 cursor-pointer overflow-hidden rounded-lg border border-[#E2CCD5] transition-transform hover:scale-105"
+                          >
+                            <img src={photo} alt="Customer review photo" className="h-full w-full object-cover" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {rev.sellerReply && (
+                      <div className="mt-2.5 bg-[#FFF0F6] px-3.5 py-2 text-xs text-[#5E283F]">
+                        <span className="font-semibold">Seller reply: </span>
+                        {rev.sellerReply}
+                      </div>
+                    )}
                   </div>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[#52454B]">{rev.comment}</p>
-                  {rev.sellerReply && (
-                    <div className="mt-2.5 bg-[#FFF0F6] px-3.5 py-2 text-xs text-[#5E283F]">
-                      <span className="font-semibold">Seller reply: </span>
-                      {rev.sellerReply}
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
       </div>
+
+      {zoomPhoto && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoomPhoto(null);
+          }}
+        >
+          <img
+            src={zoomPhoto}
+            alt="Review zoom"
+            className="max-h-[85vh] max-w-[90vw] rounded-xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

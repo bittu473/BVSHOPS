@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -12,6 +13,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
@@ -30,6 +32,7 @@ import {
   type OrderLineItem,
   type OrderStatus,
   type PaymentMethod,
+  type PaymentStatus,
   type Payout,
   type PayoutStatus,
   type Product,
@@ -316,13 +319,40 @@ export async function upsertSellerStore(
 export async function updateSellerStatusAdmin(sellerId: string, status: SellerStatus): Promise<void> {
   const path = `sellers/${sellerId}`;
   try {
-    await updateDoc(doc(db, 'sellers', sellerId), {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'sellers', sellerId), {
       status,
       updatedAt: serverTimestamp(),
     });
+    // Sync user role atomically (never downgrade an admin)
+    const userRef = doc(db, 'users', sellerId);
+    const userSnap = await getDoc(userRef).catch(() => null);
+    if (userSnap?.exists()) {
+      const currentRole = (userSnap.data() as UserProfile).role;
+      if (currentRole !== 'admin') {
+        batch.update(userRef, {
+          role: status === 'active' ? 'seller' : 'customer',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export function subscribeAllSellersAdmin(onData: (sellers: SellerStore[]) => void): Unsubscribe {
+  const q = query(collection(db, 'sellers'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SellerStore, 'id'>) })));
+    },
+    (error) => {
+      console.error('Sellers live listener error:', error);
+    }
+  );
 }
 
 // =========================
@@ -529,6 +559,9 @@ export async function placeOrder(params: {
   shippingCity: string;
   pincode: string;
   paymentMethod: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
   subtotal: number;
   discount: number;
   shippingFee: number;
@@ -541,6 +574,8 @@ export async function placeOrder(params: {
   const path = `orders/${orderId}`;
   const sellerIds = Array.from(new Set(params.items.map((i) => sanitizeId(i.sellerId)))).slice(0, 20);
   const boundedItems = params.items.slice(0, 20);
+  const resolvedPaymentStatus: PaymentStatus =
+    params.paymentStatus || (params.paymentMethod === 'COD' ? 'cod' : 'pending');
 
   const payload = {
     orderNumber,
@@ -551,6 +586,9 @@ export async function placeOrder(params: {
     shippingCity: clampString(params.shippingCity, SCHEMA_LIMITS.CITY_MAX),
     pincode: clampString(params.pincode, SCHEMA_LIMITS.PINCODE_MAX),
     paymentMethod: params.paymentMethod,
+    paymentStatus: resolvedPaymentStatus,
+    ...(params.razorpayOrderId ? { razorpayOrderId: clampString(params.razorpayOrderId, 64) } : {}),
+    ...(params.razorpayPaymentId ? { razorpayPaymentId: clampString(params.razorpayPaymentId, 64) } : {}),
     subtotal: Math.max(0, Number(params.subtotal)),
     discount: Math.max(0, Math.min(Number(params.subtotal), Number(params.discount))),
     shippingFee: Math.max(0, Number(params.shippingFee)),
@@ -609,6 +647,52 @@ export async function loadAllOrdersAdmin(): Promise<Order[]> {
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeCustomerOrders(uid: string, onData: (orders: Order[]) => void): Unsubscribe {
+  const q = query(collection(db, 'orders'), where('customerId', '==', uid), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }))
+        .sort((a, b) => {
+          const ta = a.createdAt && typeof a.createdAt === 'object' && 'toMillis' in a.createdAt ? (a.createdAt as { toMillis: () => number }).toMillis() : 0;
+          const tb = b.createdAt && typeof b.createdAt === 'object' && 'toMillis' in b.createdAt ? (b.createdAt as { toMillis: () => number }).toMillis() : 0;
+          return tb - ta;
+        });
+      onData(list);
+    },
+    (error) => {
+      console.error('Customer orders live listener error:', error);
+    }
+  );
+}
+
+export function subscribeSellerOrders(
+  sellerId: string,
+  includeAllForAdmin: boolean,
+  onData: (orders: Order[]) => void
+): Unsubscribe {
+  const q = includeAllForAdmin
+    ? query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))
+    : query(collection(db, 'orders'), where('sellerIds', 'array-contains', sellerId), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }))
+        .sort((a, b) => {
+          const ta = a.createdAt && typeof a.createdAt === 'object' && 'toMillis' in a.createdAt ? (a.createdAt as { toMillis: () => number }).toMillis() : 0;
+          const tb = b.createdAt && typeof b.createdAt === 'object' && 'toMillis' in b.createdAt ? (b.createdAt as { toMillis: () => number }).toMillis() : 0;
+          return tb - ta;
+        });
+      onData(list);
+    },
+    (error) => {
+      console.error('Seller orders live listener error:', error);
+    }
+  );
 }
 
 export async function updateOrderStatus(orderId: string, status: OrderStatus): Promise<void> {

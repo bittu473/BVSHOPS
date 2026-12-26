@@ -22,6 +22,8 @@ export type OrderStatus =
 
 export type PaymentMethod = 'UPI' | 'COD' | 'Card';
 
+export type PaymentStatus = 'pending' | 'paid' | 'cod' | 'failed';
+
 export type SellerStatus = 'pending' | 'active' | 'suspended';
 
 export type PayoutStatus = 'pending' | 'approved' | 'paid' | 'rejected';
@@ -162,6 +164,9 @@ export interface Order {
   shippingCity: string;
   pincode: string;
   paymentMethod: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
   subtotal: number;
   discount: number;
   shippingFee: number;

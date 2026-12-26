@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -21,17 +21,26 @@ import {
   MapPin,
   Menu,
   MessageSquare,
+  Moon,
   Package,
   Palette,
+  Phone,
   Plus,
   Printer,
+  RotateCcw,
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Star,
   Store,
+  Sun,
   Tag,
   Trash2,
+  Truck,
+  Users,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
   Zap,
@@ -66,6 +75,7 @@ import {
   requestPayout,
   saveCoupon,
   saveProduct,
+  subscribeSellerOrders,
   updateOrderStatus,
   upsertSellerStore,
 } from '../../lib/firestoreService';
@@ -82,8 +92,39 @@ import {
   type ProductStatus,
   type Review,
 } from '../../lib/types';
+import {
+  loadBlockedCustomers,
+  loadPosBills,
+  loadProductMetaMap,
+  loadSellerChats,
+  loadSellerDeliveryBoys,
+  loadSellerHubSettings,
+  loadSellerReturns,
+  loadSellerStaff,
+  loadSuppliers,
+  playOrderTing,
+  saveProductMeta,
+  saveSellerHubSettings,
+  type PosBillRecord,
+  type ProductExtraMeta,
+  type SellerChatMsg,
+  type SellerDeliveryBoy,
+  type SellerExtendedSettings,
+  type SellerReturnItem,
+  type SellerStaffMember,
+  type SupplierRecord,
+} from '../../lib/sellerHub';
 import { InvoiceModal } from '../ui/InvoiceModal';
 import { SafeImage } from '../ui/SafeImage';
+import {
+  Features500Drawer,
+  SellerChatCenterTab,
+  SellerCustomersTab,
+  SellerDeliveryBoysTab,
+  SellerPosAdvanceTab,
+  SellerReturnsTab,
+  SellerStockSuppliersTab,
+} from './SellerHubModules';
 import { SellerOnboarding } from './SellerOnboarding';
 import {
   createDefaultSellerKyc,
@@ -105,19 +146,35 @@ type SellerTab =
   | 'myshop'
   | 'products'
   | 'orders'
+  | 'returns'
   | 'earnings'
   | 'payouts'
   | 'coupons'
   | 'analytics'
+  | 'customers'
+  | 'stock'
+  | 'delivery'
+  | 'chat'
   | 'reviews'
   | 'notifications'
   | 'settings'
-  | 'help';
+  | 'help'
+  | 'pos';
 
 const PIE_COLORS = ['#E91E63', '#FF5C9E', '#7C3AED', '#059669', '#F59E0B', '#64748B'];
 
 export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelProps) {
-  const { user, profile, sellerStore, isAdmin, refreshSellerStore, signInWithGoogle } = useAuth();
+  const {
+    user,
+    profile,
+    sellerStore,
+    isAdmin,
+    refreshSellerStore,
+    signInWithGoogle,
+    signInWithEmail,
+    authBusy,
+    authError,
+  } = useAuth();
   const [tab, setTab] = useState<SellerTab>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -183,6 +240,44 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
   // Courier assignment local preferences
   const [courierMap, setCourierMap] = useState<Record<string, string>>({});
 
+  // Seller 500 Features Hub state (all persisted in localStorage, isolated to Seller Panel)
+  const [hubSettings, setHubSettings] = useState<SellerExtendedSettings>(() => loadSellerHubSettings());
+  const [show500Drawer, setShow500Drawer] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [productMetaMap, setProductMetaMap] = useState<Record<string, ProductExtraMeta>>(() => loadProductMetaMap());
+  const [returnsList, setReturnsList] = useState<SellerReturnItem[]>(() => loadSellerReturns());
+  const [suppliersList, setSuppliersList] = useState<SupplierRecord[]>(() => loadSuppliers());
+  const [deliveryBoys, setDeliveryBoys] = useState<SellerDeliveryBoy[]>(() => loadSellerDeliveryBoys());
+  const [sellerChats, setSellerChats] = useState<SellerChatMsg[]>(() => loadSellerChats());
+  const [staffList, setStaffList] = useState<SellerStaffMember[]>(() => loadSellerStaff());
+  const [posBills, setPosBills] = useState<PosBillRecord[]>(() => loadPosBills());
+  const [blockedCust, setBlockedCust] = useState<string[]>(() => loadBlockedCustomers());
+  const [boxSizeMap, setBoxSizeMap] = useState<Record<string, string>>({});
+  const [orderNoteMap, setOrderNoteMap] = useState<Record<string, string>>({});
+  const [calcSell, setCalcSell] = useState('499');
+  const [calcCost, setCalcCost] = useState('260');
+  const [calcGst, setCalcGst] = useState('18');
+  // Extra Product Meta inputs inside Add/Edit modal
+  const [pHindi, setPHindi] = useState('');
+  const [pSku, setPSku] = useState('');
+  const [pHsn, setPHsn] = useState('3304');
+  const [pGst, setPGst] = useState('18');
+  const [pWeight, setPWeight] = useState('100g');
+  const [pExpiry, setPExpiry] = useState('Dec 2027');
+  const [pBarcode, setPBarcode] = useState('');
+  const [pReturnable, setPReturnable] = useState(true);
+  const [pFragile, setPFragile] = useState(false);
+  const [pPerishable, setPPerishable] = useState(false);
+  const [pCost, setPCost] = useState('250');
+
+  const patchHubSettings = <K extends keyof SellerExtendedSettings>(key: K, val: SellerExtendedSettings[K]) => {
+    setHubSettings((prev) => {
+      const next = { ...prev, [key]: val };
+      saveSellerHubSettings(next);
+      return next;
+    });
+  };
+
   useEffect(() => {
     if (sellerStore) {
       setStoreName(sellerStore.storeName);
@@ -220,8 +315,13 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
     }
   }, [sellerStore, profile, user]);
 
+  const prevOrderIdsRef = useRef<Set<string> | null>(null);
+
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      prevOrderIdsRef.current = null;
+      return;
+    }
     let active = true;
     async function loadSellerData() {
       setLoading(true);
@@ -244,10 +344,26 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
       }
     }
     void loadSellerData();
+
+    // Real-time incoming order feed so every new customer order reaches Seller instantly
+    const unsubOrders = subscribeSellerOrders(user.uid, isAdmin, (liveOrders) => {
+      if (!active) return;
+      if (prevOrderIdsRef.current !== null) {
+        const fresh = liveOrders.find((ord) => !prevOrderIdsRef.current!.has(ord.id));
+        if (fresh) {
+          if (hubSettings.soundAlerts) playOrderTing();
+          onToast(`🔔 New Order #${fresh.orderNumber} received from ${fresh.customerName}!`);
+        }
+      }
+      prevOrderIdsRef.current = new Set(liveOrders.map((ord) => ord.id));
+      setOrders(liveOrders);
+    });
+
     return () => {
       active = false;
+      unsubOrders();
     };
-  }, [user]);
+  }, [user, isAdmin, onToast]);
 
   const metrics = useMemo(() => {
     const validOrders = orders.filter((o) => o.status !== 'cancelled');
@@ -269,10 +385,14 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
   }, [orders, payouts, products, reviews, sellerStore]);
 
   const filteredProducts = useMemo(() => {
-    if (productStockFilter === 'low') return products.filter((p) => p.stock < 15);
-    if (productStockFilter === 'active') return products.filter((p) => p.status === 'active');
-    return products;
-  }, [products, productStockFilter]);
+    const q = productSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      const matchFilter =
+        productStockFilter === 'low' ? p.stock < 15 : productStockFilter === 'active' ? p.status === 'active' : true;
+      const matchQ = !q || p.title.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+      return matchFilter && matchQ;
+    });
+  }, [products, productStockFilter, productSearch]);
 
   const categoryChartData = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -347,6 +467,17 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
     setPShade('');
     setPHighlight('');
     setPStatus('active');
+    setPHindi('');
+    setPSku(`SKU-${String(Date.now()).slice(-4)}`);
+    setPHsn('3304');
+    setPGst('18');
+    setPWeight('100g');
+    setPExpiry('Dec 2027');
+    setPBarcode('');
+    setPReturnable(true);
+    setPFragile(false);
+    setPPerishable(false);
+    setPCost('250');
     setProductModalOpen(true);
   };
 
@@ -363,6 +494,18 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
     setPShade(prod.shadeOrSize || '');
     setPHighlight(prod.highlight || '');
     setPStatus(prod.status);
+    const meta = productMetaMap[prod.id];
+    setPHindi(meta?.hindiName || '');
+    setPSku(meta?.sku || `SKU-${prod.id.slice(-4).toUpperCase()}`);
+    setPHsn(meta?.hsn || '3304');
+    setPGst(String(meta?.gstPercent ?? 18));
+    setPWeight(meta?.weight || '100g');
+    setPExpiry(meta?.expiry || 'Dec 2027');
+    setPBarcode(meta?.barcode || '');
+    setPReturnable(meta?.returnable ?? true);
+    setPFragile(meta?.fragile ?? false);
+    setPPerishable(meta?.perishable ?? false);
+    setPCost(String(meta?.costPrice ?? Math.round(prod.price * 0.55)));
     setProductModalOpen(true);
   };
 
@@ -376,7 +519,7 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
     setSavingProduct(true);
     try {
       const sellerName = sellerStore?.storeName || profile?.displayName || 'BV Seller';
-      await saveProduct(
+      const saved = await saveProduct(
         {
           id: editingProduct?.id,
           title: pTitle,
@@ -395,9 +538,26 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
         },
         !editingProduct
       );
+      const metaId = saved || editingProduct?.id || pTitle;
+      const metaObj: ProductExtraMeta = {
+        hindiName: pHindi.trim(),
+        sku: pSku.trim() || `SKU-${String(Date.now()).slice(-4)}`,
+        hsn: pHsn.trim() || '3304',
+        gstPercent: Number(pGst) || 18,
+        weight: pWeight.trim(),
+        expiry: pExpiry.trim(),
+        barcode: pBarcode.trim(),
+        warranty: '7-day seller check',
+        returnable: pReturnable,
+        fragile: pFragile,
+        perishable: pPerishable,
+        costPrice: Number(pCost) || Math.round(Number(pPrice) * 0.55),
+      };
+      saveProductMeta(metaId, metaObj);
+      setProductMetaMap((prev) => ({ ...prev, [metaId]: metaObj }));
       setProducts(await loadSellerProducts(user.uid));
       setProductModalOpen(false);
-      onToast(editingProduct ? 'Product updated.' : 'Product published live!');
+      onToast(editingProduct ? 'Product updated with SKU/GST metadata.' : 'Product published live!');
     } catch {
       onToast('Could not save product. Verify all fields.');
     } finally {
@@ -495,9 +655,19 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
             Sign in to your BV SHOP Seller Panel to manage your store, KYC verification, orders and grow your business.
           </p>
 
+          {authError && (
+            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {authError}
+            </div>
+          )}
+
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
+              if (loginEmail.trim() && loginPw.length >= 6) {
+                await signInWithEmail(loginEmail.trim(), loginPw);
+                return;
+              }
               onOpenAuth('seller');
             }}
             className="mt-5 space-y-3.5"
@@ -530,7 +700,7 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                   type={showLoginPw ? 'text' : 'password'}
                   value={loginPw}
                   onChange={(e) => setLoginPw(e.target.value)}
-                  placeholder="Continue securely with Google"
+                  placeholder="Enter password (min 6 chars)"
                   className="w-full bg-transparent text-sm text-[#141932] outline-none"
                 />
                 <button
@@ -559,19 +729,16 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                 onClick={() => onOpenAuth('seller')}
                 className="cursor-pointer font-semibold text-[#7C3AED] hover:underline"
               >
-                Use Google Sign-In
+                Register / Forgot?
               </button>
             </div>
 
             <button
               type="submit"
-              onClick={(e) => {
-                e.preventDefault();
-                void signInWithGoogle();
-              }}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#7C3AED] via-[#E91E63] to-[#F59E0B] py-3.5 text-sm font-bold text-white shadow-lg transition hover:opacity-95"
+              disabled={authBusy}
+              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#7C3AED] via-[#E91E63] to-[#F59E0B] py-3.5 text-sm font-bold text-white shadow-lg transition hover:opacity-95 disabled:opacity-60"
             >
-              Sign In
+              {authBusy ? 'Signing In...' : 'Sign In'}
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/25">
                 <ArrowRight className="h-3.5 w-3.5" />
               </span>
@@ -659,17 +826,23 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
   const navItems: { id: SellerTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'kyc', label: 'Profile & KYC', icon: ShieldCheck },
-    { id: 'myshop', label: 'My Shop & Theme', icon: Palette },
-    { id: 'products', label: 'Products & Stock', icon: Package },
-    { id: 'orders', label: 'Orders & Shipping', icon: ShoppingBag },
-    { id: 'earnings', label: 'Earnings & Tax', icon: BarChart3 },
+    { id: 'myshop', label: 'My Shop & QR', icon: Palette },
+    { id: 'products', label: 'Products & SEO', icon: Package },
+    { id: 'orders', label: 'Orders & Packing', icon: ShoppingBag },
+    { id: 'returns', label: 'Returns & Damage', icon: RotateCcw },
+    { id: 'stock', label: 'Stock & Suppliers', icon: Package },
+    { id: 'delivery', label: 'Delivery Boys', icon: Truck },
+    { id: 'customers', label: 'Customers CRM', icon: Users },
+    { id: 'earnings', label: 'Paisa & Profit', icon: BarChart3 },
     { id: 'payouts', label: 'Payouts & UPI', icon: Wallet },
-    { id: 'coupons', label: 'Coupons & Flash', icon: Tag },
-    { id: 'analytics', label: 'Analytics', icon: Flame },
-    { id: 'reviews', label: 'Reviews & Q&A', icon: MessageSquare },
-    { id: 'notifications', label: 'Alerts & Chats', icon: Bell },
-    { id: 'settings', label: 'Store Settings', icon: Settings },
-    { id: 'help', label: 'Help & Growth', icon: HelpCircle },
+    { id: 'coupons', label: 'Coupons & Promo', icon: Tag },
+    { id: 'analytics', label: 'Reports & Target', icon: Flame },
+    { id: 'chat', label: 'Chat Center', icon: MessageSquare },
+    { id: 'reviews', label: 'Ratings & Trust', icon: Star },
+    { id: 'notifications', label: 'Alerts & Ting', icon: Bell },
+    { id: 'pos', label: 'POS, B2B & Staff', icon: Printer },
+    { id: 'settings', label: 'Settings & Dark', icon: Settings },
+    { id: 'help', label: 'Help & Training', icon: HelpCircle },
   ];
 
   const SidebarContent = (
@@ -704,6 +877,11 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="truncate">{item.label}</span>
+                {item.id === 'orders' && orders.filter((o) => o.status === 'pending').length > 0 && (
+                  <span className="ml-auto rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#141932]">
+                    {orders.filter((o) => o.status === 'pending').length}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -732,7 +910,13 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
   );
 
   return (
-    <div className="flex min-h-screen bg-[#FFF7FA] text-[#2B2B2B]">
+    <div
+      className={`flex min-h-screen transition-colors ${
+        hubSettings.darkMode
+          ? 'bg-[#14101C] text-[#F5EFFC] [&_main_.bg-white]:bg-[#211A2E] [&_main_.bg-white]:border-[#3B2E52] [&_main_.text-\\[\\#2B2B2B\\]]:text-[#F9F2FF] [&_main_.text-\\[\\#141932\\]]:text-[#F9F2FF] [&_main_.text-\\[\\#66585E\\]]:text-[#C9B8DC]'
+          : 'bg-[#FFF7FA] text-[#2B2B2B]'
+      }`}
+    >
       <aside className="hidden w-64 shrink-0 border-r border-[#F2DCE6] lg:block">{SidebarContent}</aside>
 
       {mobileNavOpen && (
@@ -757,7 +941,37 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
               <span className="font-bold capitalize text-[#D41B5B]">{tab}</span>
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShow500Drawer(true)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-[#6D28D9] to-[#E91E63] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:opacity-95"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">500 Features (25×20)</span>
+              <span className="sm:hidden">500</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !hubSettings.soundAlerts;
+                patchHubSettings('soundAlerts', next);
+                if (next) playOrderTing();
+                onToast(next ? '🔔 Order Ting sound ON' : 'Order sound muted');
+              }}
+              title="Toggle New Order Ting Sound"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#F2DCE6] text-[#6D28D9] hover:bg-[#F3E8FF]"
+            >
+              {hubSettings.soundAlerts ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => patchHubSettings('darkMode', !hubSettings.darkMode)}
+              title="Toggle Seller Dark Mode"
+              className="hidden h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#F2DCE6] text-[#6D28D9] hover:bg-[#F3E8FF] sm:flex"
+            >
+              {hubSettings.darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
             <button
               onClick={() =>
                 downloadCsv(
@@ -773,21 +987,21 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                   }))
                 )
               }
-              className="hidden cursor-pointer items-center gap-1.5 rounded-full border border-[#F2DCE6] px-3 py-1.5 text-xs font-semibold text-[#5A4B51] hover:border-[#D41B5B] sm:inline-flex"
+              className="hidden cursor-pointer items-center gap-1.5 rounded-full border border-[#F2DCE6] px-3 py-1.5 text-xs font-semibold text-[#5A4B51] hover:border-[#D41B5B] md:inline-flex"
             >
               <Download className="h-3.5 w-3.5" />
-              Export CSV
+              CSV
             </button>
             <button
               onClick={openNewProductModal}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#D41B5B] to-[#FF5C9E] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-95"
             >
               <Plus className="h-4 w-4" />
-              Add Product
+              Add
             </button>
             <button
               onClick={() => onOpenAuth('seller')}
-              className="cursor-pointer rounded-full border border-[#F2DCE6] px-3 py-2 text-xs font-semibold hover:bg-[#FFF0F6]"
+              className="hidden cursor-pointer rounded-full border border-[#F2DCE6] px-3 py-2 text-xs font-semibold hover:bg-[#FFF0F6] sm:inline-block"
             >
               {profile?.displayName?.split(' ')[0] || 'Account'}
             </button>
@@ -1064,27 +1278,81 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                     ))}
                   </div>
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-[#66585E]">Open Time</label>
+                    <input
+                      type="time"
+                      value={hubSettings.openTime}
+                      onChange={(e) => patchHubSettings('openTime', e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#E7CED9] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[#66585E]">Close Time</label>
+                    <input
+                      type="time"
+                      value={hubSettings.closeTime}
+                      onChange={(e) => patchHubSettings('closeTime', e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#E7CED9] px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#66585E]">Delivery PIN Codes &amp; Min Order ₹</label>
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      value={hubSettings.deliveryPins}
+                      onChange={(e) => patchHubSettings('deliveryPins', e.target.value)}
+                      className="flex-1 rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-xs"
+                    />
+                    <input
+                      type="number"
+                      value={hubSettings.minOrderAmount}
+                      onChange={(e) => patchHubSettings('minOrderAmount', Number(e.target.value))}
+                      className="w-24 rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-center justify-between rounded-xl bg-[#FAF7FF] px-3 py-2.5 text-xs font-semibold">
+                  <span>Holiday Mode (Pause New Orders)</span>
+                  <input
+                    type="checkbox"
+                    checked={hubSettings.holidayMode}
+                    onChange={(e) => patchHubSettings('holidayMode', e.target.checked)}
+                    className="accent-[#6D28D9]"
+                  />
+                </label>
                 <button
-                  onClick={() => onToast('Shop theme preview updated!')}
+                  onClick={() => onToast('Shop theme, timings & delivery PINs saved!')}
                   className="cursor-pointer rounded-full bg-[#D41B5B] px-5 py-2 text-xs font-semibold text-white"
                 >
-                  Save Theme Preview
+                  Save Shop Settings
                 </button>
               </div>
 
-              {/* Live Storefront Preview Card */}
+              {/* Live Storefront Preview + Visiting Card / QR Code */}
               <div className="overflow-hidden rounded-3xl border border-[#F2DCE6] bg-white shadow-md">
                 <div style={{ backgroundColor: shopAccent }} className="p-4 text-center text-xs font-semibold text-white">
-                  {shopAnnouncement}
+                  {hubSettings.holidayMode ? '⏸ SHOP ON HOLIDAY MODE' : shopAnnouncement}
                 </div>
                 <div className="p-6 text-center">
                   <img src={ORIGINAL_ASSETS.iconPink} alt="" className="mx-auto h-16 w-16 rounded-2xl object-cover shadow" />
                   <h2 className="mt-3 font-display text-2xl font-bold">{storeName || 'Your BV Beauty Shop'}</h2>
                   <p className="text-xs text-[#66585E]">{tagline || 'Clean, genuine beauty formulas delivered fast'}</p>
+                  <p className="mt-1 text-[11px] font-semibold text-[#6D28D9]">
+                    Hours: {hubSettings.openTime} – {hubSettings.closeTime} · Min {formatINR(hubSettings.minOrderAmount)}
+                  </p>
                   <div className="mt-4 flex justify-center gap-3 text-xs font-semibold">
                     <span>{products.length} Products</span>
                     <span>·</span>
                     <span>{metrics.avgRating.toFixed(1)}★ Rating</span>
+                    <span>·</span>
+                    <span className="text-amber-600">{hubSettings.sellerTier} Tier</span>
+                  </div>
+                  <div className="mt-4 inline-block rounded-2xl border-2 border-dashed border-[#6D28D9] bg-[#FAF7FF] px-5 py-3 text-[11px]">
+                    <p className="font-mono font-bold text-[#6D28D9]">QR VISITING CARD · 845418</p>
+                    <p className="text-[#5A4B51]">bittubhaishop.netlify.app · {displayPhone}</p>
                   </div>
                 </div>
               </div>
@@ -1092,8 +1360,14 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
           ) : tab === 'products' ? (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-2xl font-bold">Products & Inventory ({filteredProducts.length})</h1>
-                <div className="flex items-center gap-2">
+                <h1 className="font-display text-2xl font-bold">Products, SEO &amp; Inventory ({filteredProducts.length})</h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Search product / SKU..."
+                    className="rounded-full border border-[#E7CED9] bg-white px-3 py-1.5 text-xs outline-none focus:border-[#6D28D9]"
+                  />
                   {(['all', 'active', 'low'] as const).map((f) => (
                     <button
                       key={f}
@@ -1261,13 +1535,30 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                             </select>
                           </td>
                           <td className="px-4 py-3 text-right">
-                            <button
-                              onClick={() => setSlipOrder(o)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FFF0F6] px-3 py-1 text-xs font-semibold text-[#D41B5B]"
-                            >
-                              <Printer className="h-3.5 w-3.5" />
-                              Slip
-                            </button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <select
+                                value={boxSizeMap[o.id] || 'Box M'}
+                                onChange={(e) => setBoxSizeMap((prev) => ({ ...prev, [o.id]: e.target.value }))}
+                                className="rounded-lg border border-[#E7CED9] bg-white px-1.5 py-1 text-[10px]"
+                              >
+                                <option>Box S</option>
+                                <option>Box M</option>
+                                <option>Box L</option>
+                              </select>
+                              <input
+                                value={orderNoteMap[o.id] || ''}
+                                onChange={(e) => setOrderNoteMap((prev) => ({ ...prev, [o.id]: e.target.value }))}
+                                placeholder="Note"
+                                className="w-16 rounded-lg border border-[#E7CED9] px-1.5 py-1 text-[10px]"
+                              />
+                              <button
+                                onClick={() => setSlipOrder(o)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FFF0F6] px-2.5 py-1 text-[11px] font-semibold text-[#D41B5B]"
+                              >
+                                <Printer className="h-3 w-3" />
+                                Slip
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -1276,9 +1567,32 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                 </table>
               </div>
             </div>
+          ) : tab === 'returns' ? (
+            <SellerReturnsTab returns={returnsList} setReturns={setReturnsList} onToast={onToast} />
+          ) : tab === 'stock' ? (
+            <SellerStockSuppliersTab
+              products={products}
+              suppliers={suppliersList}
+              setSuppliers={setSuppliersList}
+              onAdjustStock={async (p, delta) => {
+                const nextStock = Math.max(0, p.stock + delta);
+                await saveProduct({ ...p, stock: nextStock }, false).catch(() => undefined);
+                setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, stock: nextStock } : x)));
+                onToast(`${p.title} stock → ${nextStock}`);
+              }}
+              onToast={onToast}
+            />
+          ) : tab === 'delivery' ? (
+            <SellerDeliveryBoysTab boys={deliveryBoys} setBoys={setDeliveryBoys} onToast={onToast} />
+          ) : tab === 'customers' ? (
+            <SellerCustomersTab orders={orders} blocked={blockedCust} setBlocked={setBlockedCust} onToast={onToast} />
+          ) : tab === 'chat' ? (
+            <SellerChatCenterTab chats={sellerChats} setChats={setSellerChats} settings={hubSettings} onToast={onToast} />
+          ) : tab === 'pos' ? (
+            <SellerPosAdvanceTab bills={posBills} setBills={setPosBills} staff={staffList} setStaff={setStaffList} onToast={onToast} />
           ) : tab === 'earnings' ? (
             <div className="space-y-6">
-              <h1 className="font-display text-2xl font-bold">Earnings, Commission & Tax Summary</h1>
+              <h1 className="font-display text-2xl font-bold">Paisa, Commission, GST &amp; Profit Calculator (201–220)</h1>
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 <div className="rounded-2xl border border-[#F2DCE6] bg-white p-5">
                   <p className="text-xs text-[#66585E]">Gross Earnings</p>
@@ -1295,6 +1609,38 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                 <div className="rounded-2xl border border-[#F2DCE6] bg-white p-5">
                   <p className="text-xs text-[#66585E]">Net Withdrawable</p>
                   <p className="mt-2 font-mono text-2xl font-bold text-emerald-700">{formatINR(metrics.available)}</p>
+                </div>
+              </div>
+
+              {/* Profit & GST Margin Calculator */}
+              <div className="rounded-2xl border border-[#F2DCE6] bg-white p-6">
+                <h2 className="font-display text-xl font-bold">Instant Profit &amp; GST Calculator</h2>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4">
+                  <div>
+                    <label className="text-xs font-semibold text-[#66585E]">Selling Price ₹</label>
+                    <input type="number" value={calcSell} onChange={(e) => setCalcSell(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[#66585E]">Purchase Cost ₹</label>
+                    <input type="number" value={calcCost} onChange={(e) => setCalcCost(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-[#66585E]">GST %</label>
+                    <input type="number" value={calcGst} onChange={(e) => setCalcGst(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-sm" />
+                  </div>
+                  <div className="rounded-xl bg-emerald-50 p-3 text-center">
+                    <p className="text-[11px] font-semibold text-emerald-800">Estimated Net Profit</p>
+                    <p className="mt-0.5 font-mono text-xl font-bold text-emerald-700">
+                      {formatINR(
+                        Math.round(
+                          Number(calcSell || 0) -
+                            Number(calcCost || 0) -
+                            Number(calcSell || 0) * 0.1 -
+                            (Number(calcSell || 0) * Number(calcGst || 0)) / (100 + Number(calcGst || 0))
+                        )
+                      )}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1567,18 +1913,36 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
               )}
             </div>
           ) : tab === 'help' ? (
-            <div className="max-w-3xl rounded-2xl border border-[#F2DCE6] bg-white p-6">
-              <h1 className="font-display text-2xl font-bold">Seller Growth & Help Center</h1>
-              <ul className="mt-4 space-y-3 text-sm text-[#52454B]">
+            <div className="max-w-3xl space-y-5 rounded-2xl border border-[#F2DCE6] bg-white p-6">
+              <h1 className="font-display text-2xl font-bold">Seller Help, Tutorials &amp; Certificate (421–440)</h1>
+              <div className="flex flex-wrap gap-2">
+                <a href="tel:+918294903200" className="inline-flex items-center gap-1.5 rounded-full bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white">
+                  <Phone className="h-3.5 w-3.5" />
+                  Call Admin (+91 8294903200)
+                </a>
+                <a
+                  href="https://wa.me/918294903200?text=Hello%20BV%20Shop%20Admin%2C%20Seller%20support%20needed."
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white"
+                >
+                  WhatsApp Support
+                </a>
+              </div>
+              <ul className="space-y-2.5 text-sm text-[#52454B]">
                 <li>1. Use high-contrast original BV Shop product photography to lift conversions.</li>
-                <li>2. Create festive promo codes (`GLOW20`, `FESTIVE15`) to increase average order value.</li>
-                <li>3. Dispatch orders quickly via Delhivery / BlueDart and print packing slips from Orders.</li>
-                <li>4. Reply to customer reviews within 24 hours to build shop trust.</li>
+                <li>2. Create festive promo codes (<code>GLOW20</code>, <code>FESTIVE15</code>) to boost orders.</li>
+                <li>3. Dispatch orders quickly via Delhivery / BlueDart / local riders and print slips from Orders.</li>
+                <li>4. Reply to customer reviews within 24 hours to keep your <strong>{hubSettings.sellerTier} Trusted Badge</strong>.</li>
               </ul>
+              <div className="rounded-2xl border-2 border-dashed border-[#6D28D9] bg-[#FAF7FF] p-4 text-xs">
+                <p className="font-bold text-[#6D28D9]">🏆 VERIFIED SELLER CERTIFICATE</p>
+                <p className="mt-1">Awarded to <strong>{displayShop}</strong> ({displayOwner}) — BV SHOP Hub, Parewa, Shikarganj, East Champaran (845418).</p>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSaveStore} className="max-w-2xl space-y-4 rounded-2xl border border-[#F2DCE6] bg-white p-6">
-              <h1 className="font-display text-2xl font-bold">Store Settings & Verification</h1>
+              <h1 className="font-display text-2xl font-bold">Store Settings, Security &amp; Preferences (401–420)</h1>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <input required value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="Store Name" className="rounded-xl border border-[#E7CED9] px-3 py-2.5 text-sm" />
                 <input required value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Owner Name" className="rounded-xl border border-[#E7CED9] px-3 py-2.5 text-sm" />
@@ -1591,6 +1955,24 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                 </select>
                 <input value={gstNumber} onChange={(e) => setGstNumber(e.target.value)} placeholder="GSTIN" className="rounded-xl border border-[#E7CED9] px-3 py-2.5 font-mono text-sm" />
                 <input value={upiId} onChange={(e) => setUpiId(e.target.value)} placeholder="Payout UPI ID" className="rounded-xl border border-[#E7CED9] px-3 py-2.5 text-sm" />
+              </div>
+              <div className="grid grid-cols-1 gap-2 pt-2 text-xs sm:grid-cols-2">
+                {[
+                  { key: 'darkMode' as const, label: 'Dark Mode (Seller Panel)' },
+                  { key: 'soundAlerts' as const, label: 'New Order Ting Sound' },
+                  { key: 'twoFactorEnabled' as const, label: '2-Step Verify (OTP Lock)' },
+                  { key: 'autoReplyEnabled' as const, label: 'Chat Auto-Reply ON' },
+                ].map((opt) => (
+                  <label key={opt.key} className="flex cursor-pointer items-center justify-between rounded-xl border border-[#F2DCE6] bg-[#FAF7FF] px-3 py-2 font-semibold">
+                    <span>{opt.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(hubSettings[opt.key])}
+                      onChange={(e) => patchHubSettings(opt.key, e.target.checked)}
+                      className="accent-[#6D28D9]"
+                    />
+                  </label>
+                ))}
               </div>
               <button type="submit" disabled={savingStore} className="cursor-pointer rounded-full bg-[#D41B5B] px-6 py-2.5 text-sm font-semibold text-white">
                 {savingStore ? 'Saving...' : 'Save Seller Profile'}
@@ -1646,6 +2028,32 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                   <option value="paused">Paused</option>
                 </select>
               </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <input value={pHindi} onChange={(e) => setPHindi(e.target.value)} placeholder="Hindi Name" className="rounded-xl border border-[#E7CED9] px-3 py-2 text-xs" />
+                <input value={pSku} onChange={(e) => setPSku(e.target.value)} placeholder="SKU" className="rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-xs" />
+                <input value={pHsn} onChange={(e) => setPHsn(e.target.value)} placeholder="HSN" className="rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-xs" />
+                <input type="number" value={pGst} onChange={(e) => setPGst(e.target.value)} placeholder="GST %" className="rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-xs" />
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <input value={pWeight} onChange={(e) => setPWeight(e.target.value)} placeholder="Weight" className="rounded-xl border border-[#E7CED9] px-3 py-2 text-xs" />
+                <input value={pExpiry} onChange={(e) => setPExpiry(e.target.value)} placeholder="Expiry" className="rounded-xl border border-[#E7CED9] px-3 py-2 text-xs" />
+                <input value={pBarcode} onChange={(e) => setPBarcode(e.target.value)} placeholder="Barcode" className="rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-xs" />
+                <input type="number" value={pCost} onChange={(e) => setPCost(e.target.value)} placeholder="Cost ₹" className="rounded-xl border border-[#E7CED9] px-3 py-2 font-mono text-xs" />
+              </div>
+              <div className="flex flex-wrap gap-4 text-xs font-semibold text-[#5A4B51]">
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" checked={pReturnable} onChange={(e) => setPReturnable(e.target.checked)} className="accent-[#6D28D9]" />
+                  Returnable
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" checked={pFragile} onChange={(e) => setPFragile(e.target.checked)} className="accent-[#6D28D9]" />
+                  Fragile
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" checked={pPerishable} onChange={(e) => setPPerishable(e.target.checked)} className="accent-[#6D28D9]" />
+                  Perishable
+                </label>
+              </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setProductModalOpen(false)} className="cursor-pointer rounded-full border border-[#E7CED9] px-4 py-2 text-xs font-semibold">
                   Cancel
@@ -1658,6 +2066,15 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
           </div>
         </div>
       )}
+
+      <Features500Drawer
+        open={show500Drawer}
+        onClose={() => setShow500Drawer(false)}
+        onJumpToFeature={(target) => {
+          setTab(target);
+          setMobileNavOpen(false);
+        }}
+      />
 
       <InvoiceModal order={slipOrder} mode="slip" onClose={() => setSlipOrder(null)} />
     </div>
