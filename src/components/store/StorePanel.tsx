@@ -22,6 +22,7 @@ import {
   Phone,
   Plus,
   RotateCcw,
+  Scale,
   ScanBarcode,
   Search,
   Share2,
@@ -136,6 +137,28 @@ import {
   SettingsAndPersonalHub,
   WalletHubSection,
 } from './CustomerHubModules';
+import {
+  DISCOVER_8_CATEGORIES,
+  SUPPORTED_LANGUAGES,
+  TOTAL_CUSTOMER_175_COUNT,
+  loadCompareIds,
+  loadNamedWishlists,
+  loadSuperMember,
+  saveCompareIds,
+  saveNamedWishlists,
+  saveOfflineWishlistSnapshot,
+  saveSuperMember,
+  type NamedWishlist,
+  type SuperFeatureJump,
+  type SuperMemberState,
+} from '../../lib/customerSuperHub';
+import {
+  BVSuperServicesSection,
+  CompareProductsModal,
+  Features175Drawer,
+  MultipleWishlistsPanel,
+  VoiceBarcodePhotoSearchModal,
+} from './CustomerSuperHub';
 import { LiveTrackingModal } from './LiveTrackingModal';
 import { PolicyModal, type PolicyDocKey } from './PolicyModal';
 import { ProductModal } from './ProductModal';
@@ -275,6 +298,91 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
   const [listeningVoice, setListeningVoice] = useState(false);
   const [barcodeOpen, setBarcodeOpen] = useState(false);
   const [barcodeInput, setBarcodeInput] = useState('');
+
+  // BV SHOP 175-Feature Super Customer Hub state
+  const [superMember, setSuperMember] = useState<SuperMemberState>(() => loadSuperMember());
+  const [namedWishlists, setNamedWishlists] = useState<NamedWishlist[]>(() => loadNamedWishlists());
+  const [compareIds, setCompareIds] = useState<string[]>(() => loadCompareIds());
+  const [show175Drawer, setShow175Drawer] = useState(false);
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [searchToolMode, setSearchToolMode] = useState<'voice' | 'barcode' | 'photo' | null>(null);
+
+  useEffect(() => {
+    saveOfflineWishlistSnapshot(
+      wishlist.map((w) => ({ id: w.productId, title: w.title, price: w.price, image: w.image }))
+    );
+  }, [wishlist]);
+
+  const handleUpdateSuperMember = (next: SuperMemberState) => {
+    setSuperMember(next);
+    saveSuperMember(next);
+  };
+
+  const handleUpdateNamedWishlists = (next: NamedWishlist[]) => {
+    setNamedWishlists(next);
+    saveNamedWishlists(next);
+  };
+
+  const handleToggleCompare = (product: Product) => {
+    setCompareIds((prev) => {
+      let next: string[];
+      if (prev.includes(product.id)) {
+        next = prev.filter((id) => id !== product.id);
+        onToast(`Removed ${product.title} from Compare.`);
+      } else if (prev.length >= 3) {
+        onToast('You can compare up to 3 products at a time.');
+        return prev;
+      } else {
+        next = [...prev, product.id];
+        onToast(`Added ${product.title} to Compare (${next.length}/3).`);
+      }
+      saveCompareIds(next);
+      return next;
+    });
+  };
+
+  const handleJump175 = (target: SuperFeatureJump) => {
+    if (target === 'compare') {
+      setShowCompareModal(true);
+      return;
+    }
+    if (target === 'policies') {
+      setActivePolicy('privacy');
+      return;
+    }
+    if (target === 'superhub') {
+      setActiveTab('home');
+      window.setTimeout(() => {
+        document.getElementById('bv-super-services-zone')?.scrollIntoView({ behavior: 'smooth' });
+      }, 120);
+      return;
+    }
+    if (target === 'cart') {
+      setCartOpen(true);
+      return;
+    }
+    if (target === 'auth') {
+      onOpenAuth('store');
+      return;
+    }
+    if (target === 'settings' || target === 'wallet') {
+      if (!user) {
+        onOpenAuth('store');
+        return;
+      }
+      setAccountSubTab(target);
+      setActiveTab('account');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if ((target === 'wishlist' || target === 'account') && !user) {
+      onOpenAuth('store');
+      return;
+    }
+    if (target === 'account') setAccountSubTab('orders');
+    setActiveTab(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -1109,6 +1217,18 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
               )}
             </div>
 
+            {compareIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowCompareModal(true)}
+                title="Compare Products"
+                className="flex h-10 cursor-pointer items-center gap-1 rounded-full border border-[#E2CCD5] bg-white px-3 text-xs font-bold text-[#7C3AED] hover:bg-[#F5F3FF]"
+              >
+                <Scale className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Compare</span>
+                <span className="font-mono">({compareIds.length})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab('offers')}
@@ -1188,7 +1308,15 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
               ))}
             </nav>
 
-            <div className="flex items-center gap-3 text-[11px] font-semibold">
+            <div className="flex items-center gap-2.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setShow175Drawer(true)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-[#2563EB] to-[#7C3AED] px-3 py-1 text-white shadow-xs hover:opacity-95"
+              >
+                <Sparkles className="h-3 w-3" />
+                {TOTAL_CUSTOMER_175_COUNT} Features (1–175)
+              </button>
               <button
                 type="button"
                 onClick={() => setShow400Drawer(true)}
@@ -1377,6 +1505,81 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
               ))}
             </div>
           </section>
+
+          {/* 2b. Discover 8 Categories + Shop by Price (₹99 / ₹199 / ₹499 / ₹999) + Super Search Tools */}
+          <section className="space-y-4 rounded-3xl border border-[#F2DCE6] bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-bold text-[#2B2B2B]">
+                Explore All Categories & Smart Search
+              </h2>
+              <div className="flex flex-wrap gap-1.5">
+                {(['voice', 'barcode', 'photo'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSearchToolMode(m)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#F0D5E1] bg-[#FFF8FB] px-3 py-1 text-[11px] font-bold capitalize text-[#D41B5B] hover:bg-[#FFF0F6]"
+                  >
+                    {m === 'voice' ? <Mic className="h-3 w-3" /> : m === 'barcode' ? <ScanBarcode className="h-3 w-3" /> : <Camera className="h-3 w-3" />}
+                    {m} Search
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-8">
+              {DISCOVER_8_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat.mapped);
+                    setActiveTab('shop');
+                  }}
+                  className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-[#F7E8EF] bg-[#FFFAFC] px-2 py-2.5 text-center transition-colors hover:border-[#D41B5B] hover:bg-[#FFF0F6]"
+                >
+                  <span className="text-xl">{cat.emoji}</span>
+                  <span className="text-[11px] font-semibold text-[#2B2B2B]">{cat.label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+              <span className="font-bold text-[#66585E]">Shop by Price:</span>
+              {[99, 199, 499, 999].map((priceCap) => (
+                <button
+                  key={priceCap}
+                  type="button"
+                  onClick={() => {
+                    setMaxPrice(priceCap);
+                    setSelectedCategory('All');
+                    setActiveTab('shop');
+                    onToast(`Showing products under ₹${priceCap}`);
+                  }}
+                  className="cursor-pointer rounded-full bg-[#FFF0F6] px-3 py-1 font-mono text-[11px] font-bold text-[#D41B5B] hover:bg-[#FFD6E8]"
+                >
+                  Under ₹{priceCap}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setShow175Drawer(true)}
+                className="ml-auto cursor-pointer rounded-full bg-[#2B2B2B] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#D41B5B]"
+              >
+                All {TOTAL_CUSTOMER_175_COUNT} Features →
+              </button>
+            </div>
+          </section>
+
+          {/* 2c. BV Super App Services Hub (Minutes, Health+, Travel, Live, Play, Creators, Group Buy, Protect, Finder) */}
+          <div id="bv-super-services-zone">
+            <BVSuperServicesSection
+              products={products}
+              superMember={superMember}
+              onUpdateSuperMember={handleUpdateSuperMember}
+              onOpenProduct={(p) => setSelectedProduct(p)}
+              onAddToCart={(p) => void handleAddToCart(p, 1)}
+              onToast={onToast}
+            />
+          </div>
 
           {/* 3. Best Sellers Grid */}
           <section>
@@ -1982,6 +2185,17 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
               })}
             </div>
           )}
+
+          <div className="mt-8">
+            <MultipleWishlistsPanel
+              wishlists={namedWishlists}
+              products={products}
+              onUpdateWishlists={handleUpdateNamedWishlists}
+              onAddToCart={(p) => void handleAddToCart(p, 1)}
+              onOpenProduct={(p) => setSelectedProduct(p)}
+              onToast={onToast}
+            />
+          </div>
         </main>
       )}
 
@@ -2315,6 +2529,77 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
                 </button>
               ))}
             </div>
+
+            {/* 10+ Languages, Biometric Lock, DOB/Gender & App Version (Features #10, #13, #152, #155) */}
+            <div className="space-y-3 rounded-xl border border-[#F2DCE6] bg-[#FFFAFC] p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="font-bold text-[#2B2B2B]">App Language (10+ Languages)</label>
+                <select
+                  value={superMember.appLanguage}
+                  onChange={(e) => {
+                    handleUpdateSuperMember({ ...superMember, appLanguage: e.target.value });
+                    onToast(`Language updated to ${e.target.value}`);
+                  }}
+                  className="rounded-lg border border-[#E7CED9] bg-white px-2.5 py-1 text-xs outline-none focus:border-[#D41B5B]"
+                >
+                  {SUPPORTED_LANGUAGES.map((ln) => (
+                    <option key={ln} value={ln}>
+                      {ln}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="font-bold text-[#2B2B2B]">Biometric App Lock</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleUpdateSuperMember({ ...superMember, biometricLock: !superMember.biometricLock });
+                    onToast(`Biometric lock ${!superMember.biometricLock ? 'enabled' : 'disabled'}.`);
+                  }}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold ${
+                    superMember.biometricLock ? 'bg-emerald-600 text-white' : 'bg-white text-[#5E4F55] ring-1 ring-[#E2CCD5]'
+                  }`}
+                >
+                  {superMember.biometricLock ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[10px] font-semibold text-[#66585E]">Date of Birth</span>
+                  <input
+                    type="date"
+                    value={superMember.dob}
+                    onChange={(e) => handleUpdateSuperMember({ ...superMember, dob: e.target.value })}
+                    className="mt-0.5 w-full rounded-lg border border-[#E7CED9] bg-white px-2 py-1 text-[11px] outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] font-semibold text-[#66585E]">Gender</span>
+                  <select
+                    value={superMember.gender}
+                    onChange={(e) =>
+                      handleUpdateSuperMember({
+                        ...superMember,
+                        gender: e.target.value as SuperMemberState['gender'],
+                      })
+                    }
+                    className="mt-0.5 w-full rounded-lg border border-[#E7CED9] bg-white px-2 py-1 text-[11px] outline-none"
+                  >
+                    <option value="">Select</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex items-center justify-between border-t border-[#F2E0E8] pt-2 text-[11px] text-[#66585E]">
+                <span>BV SHOP Customer App</span>
+                <span className="rounded-full bg-[#FFF0F6] px-2.5 py-0.5 font-mono font-bold text-[#D41B5B]">
+                  v3.5.0 · 175 Features
+                </span>
+              </div>
+            </div>
           </div>
 
           <div className="rounded-2xl border border-[#F2DCE6] bg-white p-6">
@@ -2411,6 +2696,8 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         product={selectedProduct}
         reviews={reviews}
         isWishlisted={selectedProduct ? wishSet.has(selectedProduct.id) : false}
+        isCompared={selectedProduct ? compareIds.includes(selectedProduct.id) : false}
+        onToggleCompare={handleToggleCompare}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={(p, q) => void handleAddToCart(p, q)}
         onBuyNow={(p, q) => {
@@ -2473,6 +2760,37 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         open={show400Drawer}
         onClose={() => setShow400Drawer(false)}
         onJumpToFeature={handleJumpToFeature}
+      />
+
+      <Features175Drawer
+        open={show175Drawer}
+        onClose={() => setShow175Drawer(false)}
+        onJump={handleJump175}
+      />
+
+      <CompareProductsModal
+        open={showCompareModal}
+        products={compareIds.map((id) => products.find((p) => p.id === id)).filter((p): p is Product => Boolean(p))}
+        onClose={() => setShowCompareModal(false)}
+        onRemove={(id) => {
+          const next = compareIds.filter((c) => c !== id);
+          setCompareIds(next);
+          saveCompareIds(next);
+        }}
+        onAddToCart={(p) => void handleAddToCart(p, 1)}
+      />
+
+      <VoiceBarcodePhotoSearchModal
+        mode={searchToolMode}
+        products={products}
+        onClose={() => setSearchToolMode(null)}
+        onApplySearch={(q) => {
+          setSearchQuery(q);
+          setSearchHistory(pushSearchHistory(q));
+          setActiveTab('shop');
+        }}
+        onOpenProduct={(p) => setSelectedProduct(p)}
+        onToast={onToast}
       />
 
       <InvoiceModal order={invoiceOrder} mode="invoice" onClose={() => setInvoiceOrder(null)} />

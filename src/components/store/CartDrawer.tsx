@@ -76,7 +76,11 @@ export function CartDrawer({
   const [pinResult, setPinResult] = useState<PincodeCheckResult | null>(null);
   const [pinLoading, setPinLoading] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('COD');
-  const [paymentChannel, setPaymentChannel] = useState<'COD' | 'UPI' | 'PhonePe/GPay' | 'Card' | 'NetBanking' | 'Wallet'>('COD');
+  const [paymentChannel, setPaymentChannel] = useState<
+    'COD' | 'QR on Delivery' | 'UPI' | 'PhonePe/GPay' | 'Card' | 'NetBanking' | 'Wallet' | 'Pay Later' | 'Cardless EMI' | 'Gift Card'
+  >('COD');
+  const [useSuperCoins, setUseSuperCoins] = useState(false);
+  const [biometricPayConfirm, setBiometricPayConfirm] = useState(false);
   const [deliverySpeed, setDeliverySpeed] = useState<'Express' | 'Same Day Motihari' | 'Next Day' | 'Shop Pickup Parewa'>('Express');
   const [deliverySlot, setDeliverySlot] = useState<'Morning 7-11 AM' | 'Afternoon 12-4 PM' | 'Evening 4-8 PM'>('Evening 4-8 PM');
   const [giftWrap, setGiftWrap] = useState(false);
@@ -152,7 +156,10 @@ export function CartDrawer({
   if (!open) return null;
 
   const subtotal = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
-  const discount = calculateCouponDiscount(appliedCoupon, subtotal);
+  const couponDiscount = calculateCouponDiscount(appliedCoupon, subtotal);
+  const bankOfferDiscount = subtotal >= 999 ? Math.min(150, Math.round(subtotal * 0.1)) : 0;
+  const superCoinDiscount = useSuperCoins && subtotal >= 199 ? Math.min(50, Math.round(subtotal * 0.1)) : 0;
+  const discount = couponDiscount + bankOfferDiscount + superCoinDiscount;
   const freeThreshold = settings.freeShippingThreshold ?? 499;
   const isPickup = deliverySpeed === 'Shop Pickup Parewa';
   const shippingFee = subtotal === 0 || isPickup || subtotal >= freeThreshold ? 0 : 49;
@@ -858,15 +865,19 @@ export function CartDrawer({
 
               <div>
                 <label className="block text-xs font-medium text-[#66585E]">Payment Method</label>
-                <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {(
                     [
                       { id: 'COD', label: 'COD', method: 'COD' },
+                      { id: 'QR on Delivery', label: 'QR on Delivery', method: 'COD' },
                       { id: 'UPI', label: 'UPI (82949...)', method: 'UPI' },
                       { id: 'PhonePe/GPay', label: 'PhonePe/GPay', method: 'UPI' },
-                      { id: 'Card', label: 'Card / EMI', method: 'Card' },
+                      { id: 'Card', label: 'Card / No-Cost', method: 'Card' },
                       { id: 'NetBanking', label: 'Net Banking', method: 'Card' },
                       { id: 'Wallet', label: `Wallet ${formatINR(walletBalance)}`, method: 'UPI' },
+                      { id: 'Pay Later', label: 'BV Pay Later', method: 'COD' },
+                      { id: 'Cardless EMI', label: 'Cardless EMI', method: 'Card' },
+                      { id: 'Gift Card', label: 'Gift Card', method: 'UPI' },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -876,7 +887,7 @@ export function CartDrawer({
                         setPaymentChannel(opt.id);
                         setPaymentMethod(opt.method);
                       }}
-                      className={`inline-flex cursor-pointer items-center justify-center gap-1 border px-1.5 py-2.5 text-[11px] font-semibold transition-colors ${
+                      className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-[11px] font-semibold transition-colors ${
                         paymentChannel === opt.id
                           ? 'border-[#D41B5B] bg-[#FFF0F6] text-[#D41B5B]'
                           : 'border-[#E2CCD5] text-[#2B2B2B] hover:border-[#D41B5B]'
@@ -887,9 +898,24 @@ export function CartDrawer({
                     </button>
                   ))}
                 </div>
+                <div className="mt-2.5 flex flex-wrap gap-3 text-[11px]">
+                  <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-amber-800">
+                    <input type="checkbox" checked={useSuperCoins} onChange={(e) => setUseSuperCoins(e.target.checked)} className="accent-amber-600" />
+                    Redeem SuperCoins (up to ₹50)
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-indigo-800">
+                    <input type="checkbox" checked={biometricPayConfirm} onChange={(e) => setBiometricPayConfirm(e.target.checked)} className="accent-indigo-600" />
+                    Biometric Fast-Pay
+                  </label>
+                </div>
                 {total >= 499 && (
                   <p className="mt-2 text-[11px] font-medium text-[#66585E]">
-                    EMI option available: <strong>3 × {formatINR(Math.ceil(total / 3))}/mo</strong> no-cost estimate.
+                    EMI: <strong>3 × {formatINR(Math.ceil(total / 3))}/mo</strong> (No-Cost) · 6m / 12m options available.
+                  </p>
+                )}
+                {bankOfferDiscount > 0 && (
+                  <p className="mt-1 text-[11px] font-bold text-emerald-700">
+                    ✓ Bank Offer auto-applied: −{formatINR(bankOfferDiscount)} (10% instant discount on ₹999+)
                   </p>
                 )}
                 {paymentMethod !== 'COD' && paymentChannel !== 'Wallet' && (
