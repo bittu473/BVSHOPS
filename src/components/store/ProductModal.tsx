@@ -27,9 +27,14 @@ import { SafeImage } from '../ui/SafeImage';
 
 interface ProductModalProps {
   product: Product | null;
+  allProducts?: Product[];
   reviews: Review[];
   isWishlisted: boolean;
   isCompared?: boolean;
+  bvPlusActive?: boolean;
+  priceAlertOn?: boolean;
+  onTogglePriceAlert?: (product: Product) => void;
+  onSelectProduct?: (product: Product) => void;
   onToggleCompare?: (product: Product) => void;
   onClose: () => void;
   onAddToCart: (product: Product, qty: number) => void;
@@ -42,9 +47,14 @@ interface ProductModalProps {
 
 export function ProductModal({
   product,
+  allProducts = [],
   reviews,
   isWishlisted,
   isCompared = false,
+  bvPlusActive = true,
+  priceAlertOn: controlledPriceAlert,
+  onTogglePriceAlert,
+  onSelectProduct,
   onToggleCompare,
   onClose,
   onAddToCart,
@@ -57,6 +67,8 @@ export function ProductModal({
   const { user, profile } = useAuth();
   const { lang, t } = useLanguage();
   const [qty, setQty] = useState(1);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [selectedColor, setSelectedColor] = useState('Rose Pink');
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
@@ -189,42 +201,79 @@ export function ProductModal({
         </button>
 
         <div className="grid grid-cols-1 md:grid-cols-2">
-          {/* Left gallery column */}
+          {/* Left gallery column (4-5 interactive thumbnail photos + video guide + zoom) */}
           <div className="flex flex-col justify-between bg-[#FFF7FA] p-6 md:p-8">
-            <div className="relative overflow-hidden border border-[#F2E0E8] bg-white">
-              <SafeImage
-                src={product.image}
-                alt={product.title}
-                fallbackLabel={product.title}
-                className="aspect-square w-full cursor-zoom-in object-cover transition-transform duration-300 hover:scale-110"
-              />
-              <button
-                type="button"
-                onClick={() => setShowVideoDemo((v) => !v)}
-                className="absolute bottom-3 left-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#D41B5B]"
-              >
-                <Play className="h-3.5 w-3.5 fill-white" />
-                {showVideoDemo ? 'Hide Video Guide' : 'Tutorial Video'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoomPhoto(product.image)}
-                className="absolute bottom-3 right-3 cursor-pointer rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-[#2B2B2B] shadow-sm hover:bg-white"
-              >
-                Zoom
-              </button>
+            <div>
+              {(() => {
+                const similarGallery = allProducts
+                  .filter((p) => p.id !== product.id && p.category === product.category)
+                  .slice(0, 4)
+                  .map((p) => p.image);
+                const fallbackGallery = allProducts
+                  .filter((p) => p.id !== product.id)
+                  .slice(0, 4)
+                  .map((p) => p.image);
+                const galleryImages = [product.image, ...similarGallery, ...fallbackGallery]
+                  .filter(Boolean)
+                  .slice(0, 5);
+                const currentImg = galleryImages[activePhotoIdx] || product.image;
+                return (
+                  <>
+                    <div className="relative overflow-hidden border border-[#F2E0E8] bg-white">
+                      <SafeImage
+                        src={currentImg}
+                        alt={product.title}
+                        fallbackLabel={product.title}
+                        className="aspect-square w-full cursor-zoom-in object-cover transition-transform duration-300 hover:scale-110"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowVideoDemo((v) => !v)}
+                        className="absolute bottom-3 left-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#D41B5B]"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-white" />
+                        {showVideoDemo ? 'Hide Video Guide' : 'Tutorial Video'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setZoomPhoto(currentImg)}
+                        className="absolute bottom-3 right-3 cursor-pointer rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-[#2B2B2B] shadow-sm hover:bg-white"
+                      >
+                        Zoom
+                      </button>
+                    </div>
+                    <div className="mt-3 grid grid-cols-5 gap-2">
+                      {galleryImages.map((img, i) => (
+                        <button
+                          key={`${img}-${i}`}
+                          type="button"
+                          onClick={() => setActivePhotoIdx(i)}
+                          className={`cursor-pointer overflow-hidden rounded-lg border-2 bg-white transition-all ${
+                            activePhotoIdx === i ? 'border-[#D41B5B] shadow-xs' : 'border-transparent opacity-75 hover:opacity-100'
+                          }`}
+                        >
+                          <SafeImage src={img} alt={`${product.title} view ${i + 1}`} className="aspect-square w-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
+              {showVideoDemo && (
+                <div className="mt-3 rounded-xl border border-[#EFDCE4] bg-white p-3 text-xs text-[#52454B]">
+                  <p className="font-bold text-[#D41B5B]">How To Apply · Quick Tutorial</p>
+                  <p className="mt-1">
+                    1. Cleanse face / area gently. 2. Apply 2–3 drops or thin even layer. 3. Pat softly until absorbed for daily glow.
+                  </p>
+                </div>
+              )}
             </div>
-            {showVideoDemo && (
-              <div className="mt-3 rounded-xl border border-[#EFDCE4] bg-white p-3 text-xs text-[#52454B]">
-                <p className="font-bold text-[#D41B5B]">How To Apply · Quick Tutorial</p>
-                <p className="mt-1">
-                  1. Cleanse face / area gently. 2. Apply 2–3 drops or thin even layer. 3. Pat softly until absorbed for daily glow.
-                </p>
-              </div>
-            )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#66585E]">
               <div className="flex flex-wrap items-center gap-2">
-                <span>Sold by {product.sellerName}</span>
+                <span>Sold by <strong className="text-[#2B2B2B]">{product.sellerName}</strong></span>
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-800">
+                  <Star className="h-3 w-3 fill-amber-500 text-amber-500" /> 4.8 Seller
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>Quality checked</span>
               </div>
@@ -309,35 +358,58 @@ export function ProductModal({
 
               <p className="mt-5 text-sm leading-relaxed text-[#52454B]">{product.description}</p>
 
-              {/* Shade / Size Quick Picker (Features 66, 290) */}
-              <div className="mt-4">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#66585E]">
-                  {lang === 'hi' ? 'शेड / साइज़ चुनें' : 'Select Shade / Size'}
-                </p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {(product.category === 'Makeup'
-                    ? [product.shadeOrSize || 'Rose Pink', 'Nude Glow', 'Berry Wine', 'Coral Velvet']
-                    : [product.shadeOrSize || 'Standard', 'Trial Pack', 'Value Combo']
-                  )
-                    .filter(Boolean)
-                    .map((v) => (
+              {/* Colour + Size / Pack / Storage Selector (#52) */}
+              <div className="mt-4 space-y-2.5">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#66585E]">
+                    {lang === 'hi' ? 'रंग / शेड चुनें' : 'Select Colour / Shade'}: <strong className="text-[#D41B5B]">{selectedColor}</strong>
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {['Rose Pink', 'Natural', 'Berry Wine', 'Pearl Gold'].map((clr) => (
                       <button
-                        key={v}
+                        key={clr}
                         type="button"
-                        onClick={() => setSelectedVariant(v)}
+                        onClick={() => setSelectedColor(clr)}
                         className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold ${
-                          selectedVariant === v
-                            ? 'border-[#D41B5B] bg-[#FFF0F6] text-[#D41B5B]'
+                          selectedColor === clr
+                            ? 'border-[#D41B5B] bg-[#D41B5B] text-white'
                             : 'border-[#E2CCD5] bg-white text-[#52454B] hover:border-[#D41B5B]'
                         }`}
                       >
-                        {v}
+                        {clr}
                       </button>
                     ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#66585E]">
+                    {lang === 'hi' ? 'साइज़ / पैक / स्टोरेज चुनें' : 'Select Size / Pack / Storage'}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {(product.category === 'Makeup'
+                      ? [product.shadeOrSize || 'Standard', 'Mini 15ml', 'Value Pack x2', 'Gift Edition']
+                      : [product.shadeOrSize || '30 ml', '60 ml', '100 ml Pro', 'Combo x2']
+                    )
+                      .filter(Boolean)
+                      .map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setSelectedVariant(v)}
+                          className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                            selectedVariant === v
+                              ? 'border-[#D41B5B] bg-[#FFF0F6] text-[#D41B5B]'
+                              : 'border-[#E2CCD5] bg-white text-[#52454B] hover:border-[#D41B5B]'
+                          }`}
+                        >
+                          {v}
+                        </button>
+                      ))}
+                  </div>
                 </div>
               </div>
 
-              {/* How To Use + Social Share + Price Drop Alert */}
+              {/* Share WhatsApp + Copy Link + Price Drop Alert + Compare */}
               <div className="mt-4 flex flex-wrap gap-2">
                 <a
                   href={`https://wa.me/?text=${encodeURIComponent(
@@ -353,6 +425,22 @@ export function ProductModal({
                 <button
                   type="button"
                   onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(`https://bittubhaishop.netlify.app/#product-${product.id}`)
+                      .catch(() => undefined);
+                    onToast(`Product link copied for ${product.title}!`);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#E2CCD5] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#52454B] hover:border-[#D41B5B]"
+                >
+                  Copy Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onTogglePriceAlert) {
+                      onTogglePriceAlert(product);
+                      return;
+                    }
                     setPriceAlertOn((prev) => {
                       const next = !prev;
                       onToast(
@@ -364,13 +452,13 @@ export function ProductModal({
                     });
                   }}
                   className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold ${
-                    priceAlertOn
+                    (controlledPriceAlert ?? priceAlertOn)
                       ? 'border-amber-400 bg-amber-50 text-amber-800'
                       : 'border-[#E2CCD5] bg-white text-[#52454B] hover:border-[#D41B5B]'
                   }`}
                 >
                   <BellRing className="h-3.5 w-3.5" />
-                  {priceAlertOn ? 'Alert Active' : 'Price Drop Alert'}
+                  {(controlledPriceAlert ?? priceAlertOn) ? 'Alert Active' : 'Price Drop Alert'}
                 </button>
                 {onToggleCompare && (
                   <button
@@ -388,10 +476,10 @@ export function ProductModal({
                 )}
               </div>
 
-              {/* Bank Offers, No-Cost EMI, Highlights & Specs (Features 50, 51, 56, 57, 169, 170) */}
+              {/* Bank Offers, No-Cost EMI, Highlights & Specs (Features 50, 51, 55, 56, 57, 169, 170) */}
               <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-[11px] text-[#35443C]">
                 <p className="flex items-center gap-1.5 font-semibold"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Bank Offer: 10% Instant Discount on ₹999+ (BV Card 5% Cashback)</p>
-                <p className="flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> BV Protect 1-Yr Warranty &amp; Exchange available · Plus Free Delivery</p>
+                <p className="flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> BV Protect 1-Yr Warranty &amp; Exchange · {bvPlusActive ? 'FREE Delivery with BV Plus ✓' : 'Free Delivery on ₹499+'}</p>
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="font-bold text-[#2B2B2B]">EMI Calc:</span>
                   {([3, 6, 12] as const).map((m) => (
@@ -518,6 +606,31 @@ export function ProductModal({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Highlights & Full Specifications Table (#56, #57) */}
+        <div className="grid grid-cols-1 gap-4 border-t border-[#F2E0E8] bg-[#FFFAFC] p-6 md:grid-cols-2 md:p-8">
+          <div className="rounded-xl border border-[#EFDCE4] bg-white p-4 text-xs">
+            <h3 className="font-bold text-[#2B2B2B]">Product Highlights</h3>
+            <ul className="mt-2 space-y-1.5 text-[#52454B]">
+              <li>• Authentic BV Assured quality verified product</li>
+              <li>• Dermatologically tested &amp; suitable for daily Indian climate</li>
+              <li>• Open Box Delivery check available at doorstep</li>
+              <li>• 7-Day Easy Return, Replacement &amp; Exchange guarantee</li>
+              <li>• Earn 2X BV SuperCoins with BV Plus membership</li>
+            </ul>
+          </div>
+          <div className="rounded-xl border border-[#EFDCE4] bg-white p-4 text-xs">
+            <h3 className="font-bold text-[#2B2B2B]">Full Specifications</h3>
+            <dl className="mt-2 grid grid-cols-2 gap-y-1.5 text-[#52454B]">
+              <dt className="font-semibold">Brand</dt><dd>{product.brand || 'BV Shop Official'}</dd>
+              <dt className="font-semibold">Category</dt><dd>{product.category}</dd>
+              <dt className="font-semibold">Selected Variant</dt><dd>{selectedColor} / {selectedVariant || 'Standard'}</dd>
+              <dt className="font-semibold">Seller</dt><dd>{product.sellerName} (4.8★)</dd>
+              <dt className="font-semibold">Stock Status</dt><dd>{product.stock > 0 ? `In Stock (${product.stock})` : 'Out of Stock'}</dd>
+              <dt className="font-semibold">Origin</dt><dd>India (East Champaran Dispatch)</dd>
+            </dl>
           </div>
         </div>
 
@@ -751,6 +864,34 @@ export function ProductModal({
             </div>
           )}
         </div>
+
+        {/* Similar Product Suggestions (#45) */}
+        {allProducts.filter((p) => p.id !== product.id).length > 0 && (
+          <div className="border-t border-[#F2E0E8] bg-[#FFF7FA] p-6 md:p-8">
+            <h3 className="font-display text-lg font-bold text-[#2B2B2B]">Similar Products You May Like</h3>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {allProducts
+                .filter((p) => p.id !== product.id)
+                .sort((a, b) => (a.category === product.category ? -1 : b.category === product.category ? 1 : 0))
+                .slice(0, 4)
+                .map((sim) => (
+                  <button
+                    key={sim.id}
+                    type="button"
+                    onClick={() => {
+                      setActivePhotoIdx(0);
+                      onSelectProduct?.(sim);
+                    }}
+                    className="cursor-pointer overflow-hidden rounded-xl border border-[#F2DCE6] bg-white p-2 text-left transition-colors hover:border-[#D41B5B]"
+                  >
+                    <SafeImage src={sim.image} alt={sim.title} className="aspect-square w-full rounded-lg object-cover" />
+                    <p className="mt-1.5 truncate text-xs font-bold text-[#2B2B2B]">{sim.title}</p>
+                    <p className="font-mono text-xs font-bold text-[#D41B5B]">{formatINR(sim.price)}</p>
+                  </button>
+                ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {zoomPhoto && (

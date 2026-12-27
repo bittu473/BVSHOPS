@@ -79,7 +79,11 @@ import {
   updateOrderStatus,
   upsertSellerStore,
 } from '../../lib/firestoreService';
-import { IMAGE_PRESET_OPTIONS, ORIGINAL_ASSETS } from '../../lib/originalAssets';
+import {
+  IMAGE_PRESET_OPTIONS,
+  ORIGINAL_ASSETS,
+  ORIGINAL_CATALOG_PRODUCTS,
+} from '../../lib/originalAssets';
 import {
   PRODUCT_CATEGORIES,
   type Coupon,
@@ -177,6 +181,7 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
   } = useAuth();
   const [tab, setTab] = useState<SellerTab>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [productViewMode, setProductViewMode] = useState<'grid' | 'table'>('table');
   const [productStockFilter, setProductStockFilter] = useState<'all' | 'low' | 'active'>('all');
@@ -511,7 +516,10 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user) {
+      onToast('Preview Mode: Sign in with Google to save live products to Firestore.');
+      return;
+    }
     if (pDesc.trim().length < 10) {
       onToast('Product description must be at least 10 characters.');
       return;
@@ -567,7 +575,10 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
 
   const handleSaveStore = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user) {
+      onToast('Preview Mode: Sign in with Google to save live shop settings.');
+      return;
+    }
     setSavingStore(true);
     try {
       await upsertSellerStore(
@@ -593,7 +604,12 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
   };
 
   const handleKycSubmitAll = async (finalRecord: SellerKycRecord) => {
-    if (!user) return;
+    if (!user) {
+      setSellerKyc(finalRecord);
+      saveSellerKyc(finalRecord);
+      onToast('Preview Mode: KYC draft saved locally. Sign in with Google to submit live.');
+      return;
+    }
     setSellerKyc(finalRecord);
     saveSellerKyc(finalRecord);
     try {
@@ -618,7 +634,27 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
     }
   };
 
-  if (!user) {
+  const enterSellerPreview = () => {
+    setPreviewMode(true);
+    setStoreName('BV Shop Preview Store');
+    setOwnerName('Preview Seller');
+    setTagline('Local Sandbox Mode · 500 Seller Tools');
+    setProducts(
+      ORIGINAL_CATALOG_PRODUCTS.slice(0, 6).map((p, idx) => ({
+        ...p,
+        id: `preview-seller-prod-${idx + 1}`,
+        createdAt: null,
+        updatedAt: null,
+      })) as Product[]
+    );
+    setOrders([]);
+    setCoupons([]);
+    setPayouts([]);
+    setReviews([]);
+    onToast('Seller Preview Mode active — exploring locally (no live Firestore writes).');
+  };
+
+  if (!user && !previewMode) {
     return (
       <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#F4EEFF] via-[#FFF9FC] to-[#EBF9FF] px-4 py-10">
         {/* Soft rainbow decorative waves matching WA0083 */}
@@ -763,6 +799,15 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
               <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 001.28 6.59l4 3.11C6.23 6.86 8.88 4.75 12 4.75z" />
             </svg>
             Continue with Google
+          </button>
+
+          <button
+            type="button"
+            onClick={enterSellerPreview}
+            className="mt-2.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+          >
+            <Eye className="h-4 w-4" />
+            Enter Seller Preview Mode (Skip Login · Local Demo)
           </button>
 
           <p className="mt-4 text-center text-xs text-[#5A4B51]">
@@ -1009,6 +1054,29 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          {previewMode && !user && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+              <span>
+                <strong>Preview Mode (No Login)</strong> — Exploring all 500 Seller features locally. Live Firestore reads/writes stay protected until you sign in.
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('seller')}
+                  className="cursor-pointer rounded-full bg-[#D41B5B] px-3.5 py-1.5 text-[11px] font-bold text-white"
+                >
+                  Sign In as Seller
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode(false)}
+                  className="cursor-pointer rounded-full border border-amber-400 bg-white px-3 py-1.5 text-[11px] font-bold text-amber-900"
+                >
+                  Exit Preview
+                </button>
+              </div>
+            </div>
+          )}
           {loading ? (
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {[1, 2, 3, 4].map((n) => (

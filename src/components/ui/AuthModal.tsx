@@ -594,6 +594,20 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
               Join BV SHOP for exclusive deals, faster checkout and a colorful shopping experience!
             </p>
 
+            <button
+              type="button"
+              onClick={() => {
+                clearAuthError();
+                resetOtpState();
+                setNotice('Enter your 10-digit mobile number to sign up instantly with OTP!');
+                setScreen('otp');
+              }}
+              className="mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#DFC7F2] bg-[#F6F0FF] py-2 text-xs font-bold text-[#7C3AED] hover:bg-[#EDE9FE]"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              Quick Signup with Mobile Number + OTP →
+            </button>
+
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -871,6 +885,7 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
                   }}
                   type="text"
                   inputMode="numeric"
+                  autoComplete={i === 0 ? 'one-time-code' : 'off'}
                   maxLength={1}
                   value={digit}
                   onChange={(e) => handleOtpChange(i, e.target.value)}

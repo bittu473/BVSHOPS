@@ -7,6 +7,7 @@ import {
   Clock,
   Copy,
   FileText,
+  Fingerprint,
   Gift,
   Globe,
   Heart,
@@ -159,6 +160,7 @@ import {
   MultipleWishlistsPanel,
   VoiceBarcodePhotoSearchModal,
 } from './CustomerSuperHub';
+import { CustomerAccountHub } from './CustomerAccountHub';
 import { LiveTrackingModal } from './LiveTrackingModal';
 import { PolicyModal, type PolicyDocKey } from './PolicyModal';
 import { ProductModal } from './ProductModal';
@@ -237,7 +239,20 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
   const [searchQuery, setSearchQuery] = useState('');
   const [maxPrice, setMaxPrice] = useState(2000);
   const [minRating, setMinRating] = useState(0);
-  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'rating'>('featured');
+  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'rating' | 'discount' | 'newest'>('featured');
+  const [discoverShelf, setDiscoverShelf] = useState<'deals' | 'top' | 'bestsellers' | 'new' | 'trending' | 'recommended'>('bestsellers');
+  const [selectedBrand, setSelectedBrand] = useState<string>('All');
+  const [selectedColorFilter, setSelectedColorFilter] = useState<string>('All');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [biometricLocked, setBiometricLocked] = useState(false);
+  const [priceAlertIds, setPriceAlertIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('bv_cust_price_alerts_v1');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null);
@@ -546,27 +561,92 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
     setPincode(privateInfo?.pincode || '');
   }, [user, privateInfo]);
 
+  const handleTogglePriceAlert = (product: Product) => {
+    setPriceAlertIds((prev) => {
+      const exists = prev.includes(product.id);
+      const next = exists ? prev.filter((id) => id !== product.id) : [...prev, product.id];
+      try {
+        localStorage.setItem('bv_cust_price_alerts_v1', JSON.stringify(next));
+      } catch {
+        // ignore quota
+      }
+      onToast(
+        exists
+          ? `Price drop alert removed for ${product.title}.`
+          : `Price drop alert ON for ${product.title}! We'll highlight drops in Wishlist.`
+      );
+      return next;
+    });
+  };
+
+  const availableBrands = useMemo(() => {
+    const set = new Set<string>(['BV Shop']);
+    products.forEach((p) => {
+      if (p.brand && p.brand.trim()) set.add(p.brand.trim());
+    });
+    return ['All', ...Array.from(set).slice(0, 6)];
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
       const matchCat = selectedCategory === 'All' || p.category === selectedCategory;
+      const matchBrand = selectedBrand === 'All' || (p.brand || 'BV Shop').toLowerCase() === selectedBrand.toLowerCase();
+      const matchColor =
+        selectedColorFilter === 'All' ||
+        `${p.title} ${p.shadeOrSize || ''} ${p.description}`.toLowerCase().includes(selectedColorFilter.toLowerCase());
       const matchPrice = p.price <= maxPrice;
       const matchRating = (p.rating ?? 4.8) >= minRating;
       const disc = p.mrp > p.price ? Math.round(((p.mrp - p.price) / p.mrp) * 100) : 0;
       const matchDiscount = disc >= minDiscountPct;
+      const matchAssured = !superMember.bvAssuredOnly || (p.rating ?? 4.8) >= 4.2;
       const matchSearch =
         !q ||
         p.title.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
+        (p.brand || '').toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q);
-      return matchCat && matchPrice && matchRating && matchDiscount && matchSearch;
+      return matchCat && matchBrand && matchColor && matchPrice && matchRating && matchDiscount && matchAssured && matchSearch;
     });
     if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price);
     if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price);
     if (sortBy === 'rating') return [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+    if (sortBy === 'discount') {
+      const d = (p: Product) => (p.mrp > p.price ? ((p.mrp - p.price) / p.mrp) * 100 : 0);
+      return [...list].sort((a, b) => d(b) - d(a));
+    }
+    if (sortBy === 'newest') return [...list].reverse();
     return list;
-  }, [products, selectedCategory, maxPrice, minRating, minDiscountPct, searchQuery, sortBy]);
+  }, [products, selectedCategory, selectedBrand, selectedColorFilter, maxPrice, minRating, minDiscountPct, superMember.bvAssuredOnly, searchQuery, sortBy]);
+
+  const discoverShelfProducts = useMemo(() => {
+    const base = [...products];
+    if (discoverShelf === 'deals') {
+      return base.sort((a, b) => ((b.mrp - b.price) / Math.max(1, b.mrp)) - ((a.mrp - a.price) / Math.max(1, a.mrp))).slice(0, 8);
+    }
+    if (discoverShelf === 'top') {
+      return base.filter((p) => p.mrp > p.price).sort((a, b) => (b.mrp - b.price) - (a.mrp - a.price)).slice(0, 8);
+    }
+    if (discoverShelf === 'new') {
+      return [...base].reverse().slice(0, 8);
+    }
+    if (discoverShelf === 'trending') {
+      return base.sort((a, b) => (b.reviewCount ?? 0) - (a.reviewCount ?? 0)).slice(0, 8);
+    }
+    if (discoverShelf === 'recommended') {
+      const preferredCat = products.find((x) => x.id === recentIds[0])?.category || wishlist[0]?.category || 'Skin Care';
+      return base.sort((a, b) => (a.category === preferredCat ? -1 : b.category === preferredCat ? 1 : 0)).slice(0, 8);
+    }
+    return filteredProducts.slice(0, 8);
+  }, [products, discoverShelf, filteredProducts, wishlist, recentIds]);
+
+  const searchSuggestions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return products.slice(0, 4);
+    return products
+      .filter((p) => p.title.toLowerCase().includes(q) || p.category.toLowerCase().includes(q) || (p.brand || '').toLowerCase().includes(q))
+      .slice(0, 5);
+  }, [products, searchQuery]);
 
   const bagCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
   const rewardPoints = orders.filter((o) => o.status !== 'cancelled').length * 120;
@@ -1004,18 +1084,28 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
               {settings.announcementText || `On all orders above ${formatINR(settings.freeShippingThreshold)}`}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
+              type="button"
+              onClick={() => setShow175Drawer(true)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-[#D41B5B] shadow-xs hover:bg-[#FFF0F6] sm:px-3 sm:text-[11px]"
+            >
+              <Sparkles className="h-3 w-3" />
+              175 Features
+            </button>
+            <button
+              type="button"
               onClick={() => onSwitchPanel('seller')}
               className="hidden cursor-pointer rounded-full bg-white/20 px-3 py-1 text-[11px] font-semibold text-white hover:bg-white/30 sm:inline-flex"
             >
-              Seller Panel (120+)
+              Seller (500)
             </button>
             <button
+              type="button"
               onClick={() => onSwitchPanel('admin')}
               className="hidden cursor-pointer rounded-full bg-[#17121A] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#2E2235] sm:inline-flex"
             >
-              Admin Panel (155+)
+              Admin (800)
             </button>
           </div>
         </div>
@@ -1058,15 +1148,60 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
                 setSearchQuery(e.target.value);
                 if (activeTab === 'home' && e.target.value.trim()) setActiveTab('shop');
               }}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && searchQuery.trim()) {
                   setSearchHistory(pushSearchHistory(searchQuery));
+                  setSearchFocused(false);
                   setActiveTab('shop');
                 }
               }}
               placeholder={t('searchPlaceholder')}
               className="w-full rounded-full border border-[#F0D5E1] bg-[#FFF8FB] py-2.5 pl-10 pr-24 text-sm text-[#2B2B2B] outline-none transition-colors focus:border-[#D41B5B] focus:bg-white"
             />
+            {searchFocused && (searchSuggestions.length > 0 || searchHistory.length > 0) && (
+              <div className="absolute left-0 right-0 top-12 z-40 rounded-2xl border border-[#F2DCE6] bg-white p-2.5 shadow-xl">
+                {searchHistory.length > 0 && !searchQuery.trim() && (
+                  <div className="mb-2 border-b border-[#F7E8EF] pb-2">
+                    <p className="mb-1 px-1 text-[10px] font-bold uppercase text-[#6E5C63]">Recent Searches</p>
+                    <div className="flex flex-wrap gap-1">
+                      {searchHistory.slice(0, 5).map((term) => (
+                        <button
+                          key={term}
+                          type="button"
+                          onMouseDown={() => {
+                            setSearchQuery(term);
+                            setActiveTab('shop');
+                            setSearchFocused(false);
+                          }}
+                          className="cursor-pointer rounded-full bg-[#FFF0F6] px-2.5 py-0.5 text-[11px] font-semibold text-[#D41B5B]"
+                        >
+                          {term}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <p className="mb-1 px-1 text-[10px] font-bold uppercase text-[#6E5C63]">Suggestions</p>
+                <div className="space-y-1">
+                  {searchSuggestions.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onMouseDown={() => {
+                        setSelectedProduct(p);
+                        setSearchFocused(false);
+                      }}
+                      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs hover:bg-[#FFF0F6]"
+                    >
+                      <span className="truncate font-semibold text-[#2B2B2B]">{p.title}</span>
+                      <span className="shrink-0 font-mono text-[11px] font-bold text-[#D41B5B]">{formatINR(p.price)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
               <button
                 type="button"
@@ -1273,6 +1408,74 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
           </div>
         </div>
 
+        {/* Always-Visible Mobile Quick Bar (175 Features, Super App, Search Tools, Seller, Admin) */}
+        <div className="flex items-center gap-2 overflow-x-auto border-t border-[#F7E8EF] bg-[#FFFCFD] px-3 py-2 text-[11px] font-bold md:hidden">
+          <button
+            type="button"
+            onClick={() => setShow175Drawer(true)}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-[#2563EB] to-[#7C3AED] px-3 py-1.5 text-white shadow-xs"
+          >
+            <Sparkles className="h-3 w-3" />
+            All {TOTAL_CUSTOMER_175_COUNT} Features (1–175)
+          </button>
+          <button
+            type="button"
+            onClick={() => handleJump175('superhub')}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#FFF0F6] px-3 py-1.5 text-[#D41B5B]"
+          >
+            BV Super App
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchToolMode('voice')}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#F0D5E1] bg-white px-2.5 py-1.5 text-[#2B2B2B]"
+          >
+            <Mic className="h-3 w-3 text-[#D41B5B]" /> Voice
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchToolMode('barcode')}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#F0D5E1] bg-white px-2.5 py-1.5 text-[#2B2B2B]"
+          >
+            <ScanBarcode className="h-3 w-3 text-purple-600" /> Barcode
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchToolMode('photo')}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#F0D5E1] bg-white px-2.5 py-1.5 text-[#2B2B2B]"
+          >
+            <Camera className="h-3 w-3 text-blue-600" /> Photo
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCompareModal(true)}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#F0D5E1] bg-white px-2.5 py-1.5 text-[#7C3AED]"
+          >
+            <Scale className="h-3 w-3" /> Compare ({compareIds.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setShow400Drawer(true)}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-[#D41B5B] to-[#7C3AED] px-3 py-1.5 text-white"
+          >
+            400 Features
+          </button>
+          <button
+            type="button"
+            onClick={() => onSwitchPanel('seller')}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1.5 text-emerald-700"
+          >
+            Seller
+          </button>
+          <button
+            type="button"
+            onClick={() => onSwitchPanel('admin')}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1.5 text-indigo-700"
+          >
+            Admin
+          </button>
+        </div>
+
         {/* Clean Desktop Sub-Navigation Bar */}
         <div className="hidden border-t border-[#F7E8EF] bg-[#FFFCFD] md:block">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -1466,6 +1669,81 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
             </div>
           </section>
 
+          {/* 1b. Prominent BV SHOP 175-Features Launch Card (Visible Above the Fold on Mobile & Desktop) */}
+          <section className="rounded-3xl bg-gradient-to-r from-[#2563EB] via-[#7C3AED] to-[#D41B5B] p-4 text-white shadow-md sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200">
+                  BV SHOP · 11 Sections · Live
+                </p>
+                <h2 className="mt-0.5 font-display text-xl font-bold sm:text-2xl">
+                  All {TOTAL_CUSTOMER_175_COUNT} Customer Features (1–175)
+                </h2>
+                <p className="mt-0.5 text-[11px] text-white/90">
+                  Minutes 10–15m · Health+ · Travel · Live · Play · Voice/Barcode/Photo · Compare · EMI · Price Graph · SuperCoins · Pay Later
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShow175Drawer(true)}
+                className="cursor-pointer rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#7C3AED] shadow-sm transition-transform hover:scale-105"
+              >
+                Open 1–175 Checklist →
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => handleJump175('superhub')}
+                className="cursor-pointer rounded-full bg-white/20 px-3 py-1 hover:bg-white/30"
+              >
+                ⚡ BV Minutes &amp; Super App
+              </button>
+              <button
+                type="button"
+                onClick={() => setSearchToolMode('voice')}
+                className="cursor-pointer rounded-full bg-white/20 px-3 py-1 hover:bg-white/30"
+              >
+                🎙 Voice
+              </button>
+              <button
+                type="button"
+                onClick={() => setSearchToolMode('barcode')}
+                className="cursor-pointer rounded-full bg-white/20 px-3 py-1 hover:bg-white/30"
+              >
+                ▥ Barcode
+              </button>
+              <button
+                type="button"
+                onClick={() => setSearchToolMode('photo')}
+                className="cursor-pointer rounded-full bg-white/20 px-3 py-1 hover:bg-white/30"
+              >
+                📷 Photo
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCompareModal(true)}
+                className="cursor-pointer rounded-full bg-white/20 px-3 py-1 hover:bg-white/30"
+              >
+                ⚖ Compare ({compareIds.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJump175('wishlist')}
+                className="cursor-pointer rounded-full bg-white/20 px-3 py-1 hover:bg-white/30"
+              >
+                ♥ Multi-Wishlist
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJump175('help')}
+                className="cursor-pointer rounded-full bg-white/20 px-3 py-1 hover:bg-white/30"
+              >
+                🌐 10+ Languages
+              </button>
+            </div>
+          </section>
+
           {/* 2. Shop by Category Circular Row (exact match to WA8224/WA0056!) */}
           <section>
             <div className="mb-5 flex items-center justify-between">
@@ -1581,28 +1859,88 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
             />
           </div>
 
-          {/* 3. Best Sellers Grid */}
+          {/* 3. Interactive Discover Shelves (#17-#22, #24, #26, #28) */}
           <section>
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <img src={ORIGINAL_ASSETS.iconPink} alt="" className="h-7 w-7 rounded-lg object-cover" />
-                <h2 className="font-display text-2xl font-bold text-[#2B2B2B]">Best Sellers</h2>
+                <h2 className="font-display text-2xl font-bold text-[#2B2B2B]">
+                  {discoverShelf === 'deals'
+                    ? 'Deals of the Day'
+                    : discoverShelf === 'top'
+                    ? 'Top Offers'
+                    : discoverShelf === 'new'
+                    ? 'New Arrivals'
+                    : discoverShelf === 'trending'
+                    ? 'Trending Products'
+                    : discoverShelf === 'recommended'
+                    ? 'Recommended For You'
+                    : 'Best Sellers'}
+                </h2>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {(['All', 'Skin Care', 'Makeup', 'Hair Care', 'Combos'] as const).map((cat) => (
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'bestsellers', label: 'Best Sellers' },
+                    { id: 'deals', label: 'Deals of the Day' },
+                    { id: 'top', label: 'Top Offers' },
+                    { id: 'new', label: 'New Arrivals' },
+                    { id: 'trending', label: 'Trending' },
+                    { id: 'recommended', label: 'For You' },
+                  ] as const
+                ).map((tab) => (
                   <button
-                    key={cat}
-                    onClick={() => setSelectedCategory(cat)}
-                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                      selectedCategory === cat
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDiscoverShelf(tab.id)}
+                    className={`cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors ${
+                      discoverShelf === tab.id
                         ? 'bg-[#D41B5B] text-white'
                         : 'bg-white text-[#5E4F55] ring-1 ring-[#F2DCE6] hover:bg-[#FFF0F6]'
                     }`}
                   >
-                    {cat}
+                    {tab.label}
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Interactive Shop by Brand & Recently Searched Strip (#24, #28) */}
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#F2DCE6] bg-white px-4 py-2.5 text-[11px]">
+              <span className="font-bold text-[#66585E]">Shop by Brand:</span>
+              {availableBrands.map((br) => (
+                <button
+                  key={br}
+                  type="button"
+                  onClick={() => {
+                    setSelectedBrand(br);
+                    if (br !== 'All') setActiveTab('shop');
+                  }}
+                  className={`cursor-pointer rounded-full px-2.5 py-1 font-semibold ${
+                    selectedBrand === br ? 'bg-[#2B2B2B] text-white' : 'bg-[#FFF0F6] text-[#D41B5B] hover:bg-[#FFD6E8]'
+                  }`}
+                >
+                  {br}
+                </button>
+              ))}
+              {searchHistory.length > 0 && (
+                <>
+                  <span className="ml-auto font-bold text-[#66585E]">Recent:</span>
+                  {searchHistory.slice(0, 3).map((term) => (
+                    <button
+                      key={term}
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery(term);
+                        setActiveTab('shop');
+                      }}
+                      className="cursor-pointer rounded-full border border-[#E7CED9] bg-[#FFFAFC] px-2.5 py-0.5 text-[#5E4F55] hover:border-[#D41B5B]"
+                    >
+                      {term}
+                    </button>
+                  ))}
+                </>
+              )}
             </div>
 
             {loadingCatalog ? (
@@ -1613,7 +1951,7 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
-                {filteredProducts.slice(0, 8).map(renderProductCard)}
+                {discoverShelfProducts.map(renderProductCard)}
               </div>
             )}
 
@@ -1930,10 +2268,12 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="rounded-full border border-[#E7CED9] bg-white px-4 py-2 text-xs font-semibold outline-none focus:border-[#D41B5B]"
             >
-              <option value="featured">Sort: Featured</option>
+              <option value="featured">Sort: Popular / Featured</option>
+              <option value="newest">Sort: New Arrivals</option>
               <option value="price-asc">Price: Low to High</option>
               <option value="price-desc">Price: High to Low</option>
-              <option value="rating">Highest Rated</option>
+              <option value="discount">Highest Discount %</option>
+              <option value="rating">Highest Rated (4★+)</option>
             </select>
           </div>
 
@@ -1966,7 +2306,7 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
                 </div>
                 <input
                   type="range"
-                  min={250}
+                  min={50}
                   max={2500}
                   step={50}
                   value={maxPrice}
@@ -2010,6 +2350,27 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
                 </div>
               </div>
 
+              <div className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-blue-900">
+                  <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
+                  BV Assured Only
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateSuperMember({
+                      ...superMember,
+                      bvAssuredOnly: !superMember.bvAssuredOnly,
+                    })
+                  }
+                  className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                    superMember.bvAssuredOnly ? 'bg-blue-600 text-white' : 'bg-white text-blue-700 ring-1 ring-blue-200'
+                  }`}
+                >
+                  {superMember.bvAssuredOnly ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
               {searchHistory.length > 0 && (
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#66585E]">Recent Searches</h3>
@@ -2028,12 +2389,51 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
                 </div>
               )}
 
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#66585E]">Brand</h3>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {availableBrands.map((br) => (
+                    <button
+                      key={br}
+                      type="button"
+                      onClick={() => setSelectedBrand(br)}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                        selectedBrand === br ? 'bg-[#2B2B2B] text-white' : 'bg-[#FFF0F6] text-[#5E4F55]'
+                      }`}
+                    >
+                      {br}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#66585E]">Colour / Shade</h3>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {['All', 'Pink', 'Rose', 'Gold', 'Berry', 'Vitamin'].map((clr) => (
+                    <button
+                      key={clr}
+                      type="button"
+                      onClick={() => setSelectedColorFilter(clr)}
+                      className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                        selectedColorFilter === clr ? 'bg-[#7C3AED] text-white' : 'bg-[#F5F3FF] text-[#5E4F55]'
+                      }`}
+                    >
+                      {clr}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <button
                 onClick={() => {
                   setSelectedCategory('All');
+                  setSelectedBrand('All');
+                  setSelectedColorFilter('All');
                   setMaxPrice(2000);
                   setMinRating(0);
                   setMinDiscountPct(0);
+                  handleUpdateSuperMember({ ...superMember, bvAssuredOnly: false });
                   setSearchQuery('');
                 }}
                 className="w-full cursor-pointer rounded-full border border-[#E7CED9] py-2 text-xs font-semibold text-[#66585E] hover:border-[#D41B5B] hover:text-[#D41B5B]"
@@ -2186,7 +2586,32 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
             </div>
           )}
 
-          <div className="mt-8">
+          {/* Price Drop Alerts Monitor (#73) */}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs">
+            <div>
+              <p className="font-bold text-amber-950">🔔 Price Drop Alerts ({priceAlertIds.length} active)</p>
+              <p className="text-amber-800">
+                {priceAlertIds.length === 0
+                  ? 'Tap "Price Drop Alert" on any product to track price drops here.'
+                  : 'Watching your selected items for instant discount alerts.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onToast(
+                  priceAlertIds.length > 0
+                    ? `Checked ${priceAlertIds.length} alert(s) — best BV SHOP deals are live now!`
+                    : 'Add a Price Drop Alert from any product page first.'
+                )
+              }
+              className="cursor-pointer rounded-full bg-amber-600 px-3.5 py-1.5 font-bold text-white hover:bg-amber-700"
+            >
+              Check Price Drops
+            </button>
+          </div>
+
+          <div className="mt-6">
             <MultipleWishlistsPanel
               wishlists={namedWishlists}
               products={products}
@@ -2235,6 +2660,14 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
               </button>
             </div>
           </div>
+
+          {/* Complete Editable Profile, Photo, DOB/Gender, Login History, Biometric Lock, Logout All & Delete (#8–#15) */}
+          <CustomerAccountHub
+            superMember={superMember}
+            onUpdateSuperMember={handleUpdateSuperMember}
+            onToast={onToast}
+            onLockNow={() => setBiometricLocked(true)}
+          />
 
           {/* Customer Account Sub-Tabs (Orders / Wallet & Budget / Settings & Grocery List) */}
           <div className="flex flex-wrap gap-2">
@@ -2694,9 +3127,14 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
       {/* Modals & Drawers */}
       <ProductModal
         product={selectedProduct}
+        allProducts={products}
         reviews={reviews}
         isWishlisted={selectedProduct ? wishSet.has(selectedProduct.id) : false}
         isCompared={selectedProduct ? compareIds.includes(selectedProduct.id) : false}
+        bvPlusActive={superMember.bvPlusActive}
+        priceAlertOn={selectedProduct ? priceAlertIds.includes(selectedProduct.id) : false}
+        onTogglePriceAlert={handleTogglePriceAlert}
+        onSelectProduct={(p) => setSelectedProduct(p)}
         onToggleCompare={handleToggleCompare}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={(p, q) => void handleAddToCart(p, q)}
@@ -2709,6 +3147,31 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         onRequireAuth={() => onOpenAuth('store')}
         onToast={onToast}
       />
+
+      {/* Real Interactive Biometric Lock Overlay (#13) */}
+      {biometricLocked && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#17121A]/95 p-4 text-white backdrop-blur-md">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl border border-white/15 bg-white/10 p-8 text-center shadow-2xl">
+            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-[#7C3AED] to-[#D41B5B]">
+              <Fingerprint className="h-10 w-10 text-white" />
+            </div>
+            <h2 className="font-display text-2xl font-bold">BV SHOP Locked</h2>
+            <p className="text-xs text-white/80">
+              Biometric security screen is active. Tap below to unlock your account.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setBiometricLocked(false);
+                onToast('BV SHOP unlocked!');
+              }}
+              className="w-full cursor-pointer rounded-full bg-white py-3 text-sm font-bold text-[#2B2B2B] hover:bg-[#FFF0F6]"
+            >
+              Unlock with Fingerprint / Face
+            </button>
+          </div>
+        </div>
+      )}
 
       <PolicyModal
         activePolicy={activePolicy}

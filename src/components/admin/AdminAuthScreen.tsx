@@ -22,6 +22,7 @@ import { ORIGINAL_ASSETS } from '../../lib/originalAssets';
 interface AdminAuthScreenProps {
   currentUserEmail?: string | null;
   onGoogleAuth: () => void;
+  onEnterPreview?: () => void;
   onReturnStore: () => void;
 }
 
@@ -59,6 +60,7 @@ const GoogleGlyph = () => (
 
 export function AdminAuthScreen({
   currentUserEmail,
+  onEnterPreview,
   onReturnStore,
 }: AdminAuthScreenProps) {
   const { signInWithGoogle, signInWithEmail, registerWithEmail, authBusy, authError } = useAuth();
@@ -545,6 +547,17 @@ export function AdminAuthScreen({
                 </>
               )}
             </p>
+
+            {onEnterPreview && (
+              <button
+                type="button"
+                onClick={onEnterPreview}
+                className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-amber-400/40 bg-amber-500/15 py-3 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25"
+              >
+                <Eye className="h-4 w-4" />
+                Enter Admin Preview Mode (Skip Login · Local Demo)
+              </button>
+            )}
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-4 border-t border-white/10 pt-4 text-[11px] text-slate-400">

@@ -84,7 +84,13 @@ import {
   type BackendHealthStatus,
   type RazorpayConfigStatus,
 } from '../../lib/razorpayClient';
-import { DEFAULT_STORE_SETTINGS, ORIGINAL_ASSETS } from '../../lib/originalAssets';
+import {
+  DEFAULT_STORE_SETTINGS,
+  INITIAL_COUPONS,
+  INITIAL_REVIEWS,
+  ORIGINAL_ASSETS,
+  ORIGINAL_CATALOG_PRODUCTS,
+} from '../../lib/originalAssets';
 import {
   PRODUCT_CATEGORIES,
   type Coupon,
@@ -158,6 +164,7 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
   const [seeding, setSeeding] = useState(false);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [orderFilter, setOrderFilter] = useState<'all' | OrderStatus>('all');
+  const [previewMode, setPreviewMode] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -380,11 +387,47 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
     }
   };
 
-  if (!user || !isAdmin) {
+  const enterAdminPreview = () => {
+    setPreviewMode(true);
+    setProducts(
+      ORIGINAL_CATALOG_PRODUCTS.map((p, idx) => ({
+        ...p,
+        id: `preview-prod-${idx + 1}`,
+        createdAt: null,
+        updatedAt: null,
+      })) as Product[]
+    );
+    setCoupons(
+      INITIAL_COUPONS.map((c, idx) => ({
+        ...c,
+        id: `preview-cpn-${idx + 1}`,
+        usageCount: 12 + idx * 5,
+        createdAt: null,
+        updatedAt: null,
+      })) as Coupon[]
+    );
+    setReviews(
+      INITIAL_REVIEWS.map((r, idx) => ({
+        ...r,
+        id: `preview-rev-${idx + 1}`,
+        productId: `preview-prod-${(idx % ORIGINAL_CATALOG_PRODUCTS.length) + 1}`,
+        createdAt: null,
+        updatedAt: null,
+      })) as Review[]
+    );
+    setOrders([]);
+    setSellers([]);
+    setUsersList([]);
+    setPayouts([]);
+    onToast('Admin Preview Mode active — exploring locally (no live Firestore writes).');
+  };
+
+  if ((!user || !isAdmin) && !previewMode) {
     return (
       <AdminAuthScreen
         currentUserEmail={user?.email}
         onGoogleAuth={() => onOpenAuth('admin')}
+        onEnterPreview={enterAdminPreview}
         onReturnStore={() => onSwitchPanel('store')}
       />
     );
@@ -544,7 +587,30 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
-          {products.length === 0 && (
+          {previewMode && (!user || !isAdmin) && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+              <span>
+                <strong>Preview Mode (No Login)</strong> — Exploring all 800 Admin features locally. Live Firestore reads/writes stay protected until you sign in as Admin.
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('admin')}
+                  className="cursor-pointer rounded-full bg-[#141932] px-3.5 py-1.5 text-[11px] font-bold text-white"
+                >
+                  Sign In as Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode(false)}
+                  className="cursor-pointer rounded-full border border-amber-400 bg-white px-3 py-1.5 text-[11px] font-bold text-amber-900"
+                >
+                  Exit Preview
+                </button>
+              </div>
+            </div>
+          )}
+          {products.length === 0 && !previewMode && (
             <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200 bg-blue-50 p-4">
               <div>
                 <p className="text-sm font-bold text-[#141932]">Publish BV Shop Original Catalog to Firestore</p>
@@ -1207,7 +1273,7 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
                       <td className="px-4 py-3">
                         <select
                           value={u.isAdminRecord ? 'admin' : u.role}
-                          disabled={u.uid === user.uid}
+                          disabled={u.uid === user?.uid || previewMode}
                           onChange={async (e) => {
                             const role = e.target.value as UserRole;
                             await updateUserRoleAdmin(u, role);
@@ -1235,6 +1301,10 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
+                    if (!user || !isAdmin) {
+                      onToast('Preview Mode: Sign in as Admin to save coupons.');
+                      return;
+                    }
                     await saveCoupon(
                       { code: newCode, sellerId: user.uid, discountPercent: Number(newPercent), minOrder: Number(newMin), active: true, description: `${newPercent}% off storewide` },
                       true
