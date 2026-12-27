@@ -1457,6 +1457,131 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
                 </div>
               </div>
 
+              {/* Bulk CSV / Excel Product Upload (#18) + Low Stock Alert (#19) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9D5FF] bg-gradient-to-r from-[#FAF5FF] to-[#FFF0F6] p-4 text-xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 font-bold text-amber-900">
+                    <Bell className="h-3.5 w-3.5" />
+                    Low Stock Alerts: {products.filter((p) => p.stock <= 15).length}
+                  </span>
+                  <span className="text-[#52454B]">
+                    Bulk CSV / Excel Upload: Import multiple products at once into your catalog.
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadCsv('bv-seller-bulk-template.csv', [
+                        {
+                          title: 'Sample Glow Face Wash',
+                          brand: 'BV Shop',
+                          category: 'Skin Care',
+                          price: 199,
+                          mrp: 349,
+                          stock: 50,
+                          shadeOrSize: '100 ml Tube',
+                          description: 'Gentle daily brightening cleanser for smooth fresh skin.',
+                        },
+                      ]);
+                      onToast('Downloaded sample CSV template!');
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#6D28D9] bg-white px-3 py-1.5 font-bold text-[#6D28D9]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Sample CSV
+                  </button>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#6D28D9] px-3 py-1.5 font-bold text-white hover:bg-[#5B21B6]">
+                    <Plus className="h-3.5 w-3.5" />
+                    Bulk Upload CSV
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const text = await file.text();
+                          const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+                          if (lines.length < 2) {
+                            onToast('CSV must contain a header row and at least 1 product row.');
+                            return;
+                          }
+                          const rows = lines.slice(1, 101);
+                          const imported: Product[] = [];
+                          for (let i = 0; i < rows.length; i++) {
+                            const cols = rows[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+                            if (!cols[0]) continue;
+                            const price = Math.max(1, Number(cols[3]) || 199);
+                            const mrp = Math.max(price, Number(cols[4]) || Math.round(price * 1.4));
+                            const rawCat = cols[2] as ProductCategory;
+                            const category: ProductCategory = PRODUCT_CATEGORIES.includes(rawCat) ? rawCat : 'Skin Care';
+                            imported.push({
+                              id: `bulk-${Date.now()}-${i}`,
+                              title: cols[0].slice(0, 120),
+                              brand: (cols[1] || 'BV Shop').slice(0, 60),
+                              category,
+                              price,
+                              mrp,
+                              stock: Math.max(0, Math.round(Number(cols[5]) || 25)),
+                              shadeOrSize: (cols[6] || 'Standard').slice(0, 60),
+                              description: (cols[7] || 'Quality verified BV Shop beauty product.').slice(0, 500),
+                              image: ORIGINAL_ASSETS.prodVitaminCSerum,
+                              sellerId: user?.uid || 'bv_official_store',
+                              sellerName: storeName || 'BV Shop Official',
+                              status: 'active',
+                              rating: 4.7,
+                              reviewCount: 0,
+                              createdAt: null,
+                              updatedAt: null,
+                            });
+                          }
+                          if (imported.length === 0) {
+                            onToast('No valid rows found in CSV.');
+                            return;
+                          }
+                          setProducts((prev) => [...imported, ...prev]);
+                          if (user) {
+                            let savedCount = 0;
+                            for (const item of imported.slice(0, 20)) {
+                              try {
+                                await saveProduct(
+                                  {
+                                    title: item.title,
+                                    brand: item.brand,
+                                    category: item.category,
+                                    description: item.description,
+                                    price: item.price,
+                                    mrp: item.mrp,
+                                    stock: item.stock,
+                                    image: item.image,
+                                    sellerId: user.uid,
+                                    sellerName: storeName || 'BV Seller',
+                                    status: 'active',
+                                    shadeOrSize: item.shadeOrSize,
+                                  },
+                                  false
+                                );
+                                savedCount += 1;
+                              } catch {
+                                // continue remaining items
+                              }
+                            }
+                            onToast(`Imported ${imported.length} products (${savedCount} saved to Firestore)!`);
+                          } else {
+                            onToast(`Preview Mode: Imported ${imported.length} products locally!`);
+                          }
+                        } catch {
+                          onToast('Could not read CSV file.');
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
               {filteredProducts.length === 0 ? (
                 <div className="rounded-2xl border border-[#F2DCE6] bg-white p-12 text-center text-sm text-[#66585E]">
                   No products found. Click <strong>Add Product</strong> to publish using original BV Shop images!
@@ -1655,7 +1780,14 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
           ) : tab === 'customers' ? (
             <SellerCustomersTab orders={orders} blocked={blockedCust} setBlocked={setBlockedCust} onToast={onToast} />
           ) : tab === 'chat' ? (
-            <SellerChatCenterTab chats={sellerChats} setChats={setSellerChats} settings={hubSettings} onToast={onToast} />
+            <SellerChatCenterTab
+              chats={sellerChats}
+              setChats={setSellerChats}
+              settings={hubSettings}
+              sellerId={user?.uid || 'bv_official_store'}
+              sellerName={storeName || 'BV Shop Official'}
+              onToast={onToast}
+            />
           ) : tab === 'pos' ? (
             <SellerPosAdvanceTab bills={posBills} setBills={setPosBills} staff={staffList} setStaff={setStaffList} onToast={onToast} />
           ) : tab === 'earnings' ? (

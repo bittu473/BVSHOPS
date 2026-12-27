@@ -161,6 +161,7 @@ import {
   VoiceBarcodePhotoSearchModal,
 } from './CustomerSuperHub';
 import { CustomerAccountHub } from './CustomerAccountHub';
+import { DirectSellerChatModal, type DirectChatTarget } from './DirectSellerChatModal';
 import { LiveTrackingModal } from './LiveTrackingModal';
 import { PolicyModal, type PolicyDocKey } from './PolicyModal';
 import { ProductModal } from './ProductModal';
@@ -321,6 +322,7 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
   const [show175Drawer, setShow175Drawer] = useState(false);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [searchToolMode, setSearchToolMode] = useState<'voice' | 'barcode' | 'photo' | null>(null);
+  const [directChatTarget, setDirectChatTarget] = useState<DirectChatTarget | null>(null);
 
   useEffect(() => {
     saveOfflineWishlistSnapshot(
@@ -3100,6 +3102,28 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
                 <MessageCircle className="h-3.5 w-3.5" />
                 WhatsApp Support
               </a>
+              <button
+                type="button"
+                onClick={() => setDirectChatTarget({ scope: 'admin' })}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Chat with Admin Support
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDirectChatTarget({
+                    scope: 'seller',
+                    sellerId: products[0]?.sellerId || 'bv_official_store',
+                    sellerName: products[0]?.sellerName || 'BV Shop Official',
+                  })
+                }
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#5B21B6]"
+              >
+                <Store className="h-3.5 w-3.5" />
+                Chat with Seller (Separate)
+              </button>
             </div>
             <div className="space-y-4 text-sm">
               {[
@@ -3322,6 +3346,15 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         }}
         onToggleWishlist={(p) => void handleToggleWishlist(p)}
         onReviewAdded={(r) => setReviews((prev) => [r, ...prev])}
+        onChatSeller={(sellerId, sellerName, product) => {
+          setDirectChatTarget({
+            scope: 'seller',
+            sellerId,
+            sellerName,
+            productId: product.id,
+            productTitle: product.title,
+          });
+        }}
         onRequireAuth={() => onOpenAuth('store')}
         onToast={onToast}
       />
@@ -3357,6 +3390,14 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         onSwitchPolicy={(key) => setActivePolicy(key)}
       />
 
+      <DirectSellerChatModal
+        target={directChatTarget}
+        customerId={user?.uid || 'guest-customer'}
+        customerName={profile?.displayName || user?.displayName || 'Customer'}
+        onClose={() => setDirectChatTarget(null)}
+        onToast={onToast}
+      />
+
       <CartDrawer
         open={cartOpen}
         items={cartItems}
@@ -3383,6 +3424,15 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         onClose={() => setCartOpen(false)}
         onUpdateQty={(pid, delta) => void handleUpdateQty(pid, delta)}
         onRemoveItem={(pid) => void handleRemoveCartItem(pid)}
+        onChatSeller={(sellerId, sellerName, productTitle, productId) => {
+          setDirectChatTarget({
+            scope: 'seller',
+            sellerId,
+            sellerName,
+            productId,
+            productTitle,
+          });
+        }}
         onOrderPlaced={(order) => {
           setOrders((prev) => (prev.some((o) => o.id === order.id) ? prev : [order, ...prev]));
           setCartItems([]);

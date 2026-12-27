@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bell,
   CheckCircle2,
@@ -17,6 +17,14 @@ import {
   X,
 } from 'lucide-react';
 import { downloadCsv } from '../../lib/exportCsv';
+import {
+  buildAdminThreadId,
+  DIRECT_CHAT_SYNC_EVENT,
+  getAdminSupportThreads,
+  getSellerThreads,
+  sendDirectMessage,
+  type DirectChatThread,
+} from '../../lib/directChatStore';
 import { formatINR } from '../../lib/firestoreService';
 import {
   saveBlockedCustomers,
@@ -584,18 +592,81 @@ export function SellerChatCenterTab({
   chats,
   setChats,
   settings,
+  sellerId = 'bv_official_store',
+  sellerName = 'BV Shop Official',
   onToast,
 }: {
   chats: SellerChatMsg[];
   setChats: (c: SellerChatMsg[]) => void;
   settings: SellerExtendedSettings;
+  sellerId?: string;
+  sellerName?: string;
   onToast: (m: string) => void;
 }) {
   const [channel, setChannel] = useState<SellerChatMsg['channel']>('Customer');
   const [draft, setDraft] = useState('');
+  const [directSellerThreads, setDirectSellerThreads] = useState<DirectChatThread[]>(() =>
+    getSellerThreads(sellerId)
+  );
+  const [directAdminThread, setDirectAdminThread] = useState<DirectChatThread | null>(
+    () => getAdminSupportThreads().find((t) => t.id === buildAdminThreadId(sellerId, 'seller')) || null
+  );
+  const [activeCustomerThreadId, setActiveCustomerThreadId] = useState<string>('');
+
+  useEffect(() => {
+    const sync = () => {
+      setDirectSellerThreads(getSellerThreads(sellerId));
+      setDirectAdminThread(
+        getAdminSupportThreads().find((t) => t.id === buildAdminThreadId(sellerId, 'seller')) || null
+      );
+    };
+    sync();
+    window.addEventListener(DIRECT_CHAT_SYNC_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(DIRECT_CHAT_SYNC_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, [sellerId]);
+
+  const activeDirectThread =
+    directSellerThreads.find((t) => t.id === activeCustomerThreadId) || directSellerThreads[0] || null;
 
   const sendMsg = (text: string) => {
     if (!text.trim()) return;
+    if (channel === 'Customer' && activeDirectThread) {
+      sendDirectMessage({
+        threadId: activeDirectThread.id,
+        scope: 'seller',
+        sellerId: activeDirectThread.sellerId || sellerId,
+        sellerName: activeDirectThread.sellerName || sellerName,
+        customerId: activeDirectThread.customerId,
+        customerName: activeDirectThread.customerName,
+        senderRole: 'seller',
+        senderName: sellerName,
+        text: text.trim(),
+      });
+      setDirectSellerThreads(getSellerThreads(sellerId));
+      setDraft('');
+      onToast(`Replied directly to ${activeDirectThread.customerName}!`);
+      return;
+    }
+    if (channel === 'Admin') {
+      const threadId = buildAdminThreadId(sellerId, 'seller');
+      sendDirectMessage({
+        threadId,
+        scope: 'admin',
+        customerId: sellerId,
+        customerName: `Seller: ${sellerName}`,
+        senderRole: 'seller',
+        senderName: sellerName,
+        text: text.trim(),
+      });
+      setDirectAdminThread(getAdminSupportThreads().find((t) => t.id === threadId) || null);
+      setDraft('');
+      onToast('Sent to separate BV Admin Support inbox!');
+      return;
+    }
     const next: SellerChatMsg[] = [
       ...chats,
       {
@@ -615,7 +686,12 @@ export function SellerChatCenterTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-display text-2xl font-bold">Unified Chat Center (341–360)</h1>
+        <div>
+          <h1 className="font-display text-2xl font-bold">Separated Seller &amp; Admin Chat Center (341–360)</h1>
+          <p className="text-xs text-[#66585E]">
+            Sirf aapke products ke customers ke messages <strong>Customer</strong> tab me aate hain — <strong>Admin</strong> chat bilkul alag hai.
+          </p>
+        </div>
         <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
           Auto-Reply: {settings.autoReplyEnabled ? 'ON' : 'OFF'}
         </span>
@@ -632,27 +708,82 @@ export function SellerChatCenterTab({
           >
             <MessageSquare className="mr-1 inline h-3.5 w-3.5" />
             {ch}
+            {ch === 'Customer' && directSellerThreads.length > 0 ? ` (${directSellerThreads.length})` : ''}
+            {ch === 'Admin' && directAdminThread ? ` (${directAdminThread.messages.length})` : ''}
           </button>
         ))}
       </div>
 
       <div className="rounded-2xl border border-[#F2DCE6] bg-white p-5">
+        {channel === 'Customer' && directSellerThreads.length > 0 && (
+          <div className="mb-3 flex gap-2 overflow-x-auto border-b border-[#F7E8EF] pb-2.5">
+            {directSellerThreads.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveCustomerThreadId(t.id)}
+                className={`shrink-0 cursor-pointer rounded-xl border px-3 py-1.5 text-left text-[11px] ${
+                  activeDirectThread?.id === t.id
+                    ? 'border-[#6D28D9] bg-[#F3E8FF] font-bold text-[#6D28D9]'
+                    : 'border-[#F2DCE6] bg-[#FFFAFC] text-[#52454B]'
+                }`}
+              >
+                <p>{t.customerName}</p>
+                {t.lastProductTitle && (
+                  <p className="max-w-[160px] truncate text-[10px] opacity-75">{t.lastProductTitle}</p>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="bv-scroll max-h-80 space-y-2.5 overflow-y-auto pb-3">
-          {chats
-            .filter((m) => m.channel === channel)
-            .map((m) => (
+          {channel === 'Customer' && activeDirectThread ? (
+            activeDirectThread.messages.map((m) => (
               <div
                 key={m.id}
                 className={`max-w-md rounded-2xl px-4 py-2.5 text-xs ${
-                  m.sender.startsWith('You')
+                  m.senderRole === 'seller'
                     ? 'ml-auto bg-[#6D28D9] text-white'
                     : 'bg-[#FFF5F9] text-[#2B2B2B]'
                 }`}
               >
-                <p className="font-bold opacity-80">{m.sender} · {m.time}</p>
+                <p className="font-bold opacity-80">{m.senderName} · {m.time}</p>
+                {m.productTitle && <p className="text-[10px] opacity-80">Product: {m.productTitle}</p>}
                 <p className="mt-0.5">{m.text}</p>
               </div>
-            ))}
+            ))
+          ) : channel === 'Admin' && directAdminThread ? (
+            directAdminThread.messages.map((m) => (
+              <div
+                key={m.id}
+                className={`max-w-md rounded-2xl px-4 py-2.5 text-xs ${
+                  m.senderRole === 'seller'
+                    ? 'ml-auto bg-[#6D28D9] text-white'
+                    : 'bg-[#0D1020] text-white'
+                }`}
+              >
+                <p className="font-bold opacity-80">{m.senderName} · {m.time}</p>
+                <p className="mt-0.5">{m.text}</p>
+              </div>
+            ))
+          ) : (
+            chats
+              .filter((m) => m.channel === channel)
+              .map((m) => (
+                <div
+                  key={m.id}
+                  className={`max-w-md rounded-2xl px-4 py-2.5 text-xs ${
+                    m.sender.startsWith('You')
+                      ? 'ml-auto bg-[#6D28D9] text-white'
+                      : 'bg-[#FFF5F9] text-[#2B2B2B]'
+                  }`}
+                >
+                  <p className="font-bold opacity-80">{m.sender} · {m.time}</p>
+                  <p className="mt-0.5">{m.text}</p>
+                </div>
+              ))
+          )}
         </div>
 
         <div className="flex flex-wrap gap-1.5 border-t border-[#F7E8EF] py-2.5">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bookmark, Briefcase, CheckCircle2, Gift, Home, MapPin, Minus, Plus, Share2, ShieldCheck, ShoppingBag, Trash2, Truck, Wallet, X } from 'lucide-react';
+import { Bookmark, Briefcase, CheckCircle2, Gift, Home, MapPin, MessageCircle, Minus, Plus, Share2, ShieldCheck, ShoppingBag, Trash2, Truck, Wallet, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
@@ -38,6 +38,7 @@ interface CartDrawerProps {
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
   onRemoveItem: (productId: string) => void;
+  onChatSeller?: (sellerId: string, sellerName: string, productTitle: string, productId: string) => void;
   onOrderPlaced: (order: Order) => void;
   onRequireAuth: () => void;
   onToast: (msg: string) => void;
@@ -54,6 +55,7 @@ export function CartDrawer({
   onClose,
   onUpdateQty,
   onRemoveItem,
+  onChatSeller,
   onOrderPlaced,
   onRequireAuth,
   onToast,
@@ -79,10 +81,12 @@ export function CartDrawer({
   const [paymentChannel, setPaymentChannel] = useState<
     'COD' | 'QR on Delivery' | 'UPI' | 'PhonePe/GPay' | 'Card' | 'NetBanking' | 'Wallet' | 'Pay Later' | 'Cardless EMI' | 'Gift Card'
   >('COD');
-  const [selectedUpiApp, setSelectedUpiApp] = useState<'PhonePe' | 'GPay' | 'Paytm' | 'BHIM' | 'Amazon Pay UPI'>('PhonePe');
+  const [selectedUpiApp, setSelectedUpiApp] = useState<string>('PhonePe');
   const [selectedBank, setSelectedBank] = useState('State Bank of India (SBI)');
-  const [selectedWalletApp, setSelectedWalletApp] = useState<'BV Wallet' | 'Paytm Wallet' | 'Amazon Pay' | 'PhonePe Wallet' | 'Mobikwik'>('BV Wallet');
-  const [selectedCardNet, setSelectedCardNet] = useState<'Visa' | 'Mastercard' | 'RuPay'>('RuPay');
+  const [bankSearch, setBankSearch] = useState('');
+  const [selectedWalletApp, setSelectedWalletApp] = useState<string>('BV Wallet');
+  const [selectedCardNet, setSelectedCardNet] = useState<string>('RuPay');
+  const [cardKind, setCardKind] = useState<'Debit Card' | 'Credit Card'>('Debit Card');
   const [emiTenure, setEmiTenure] = useState<3 | 6 | 9 | 12>(3);
   const [giftCardCode, setGiftCardCode] = useState('');
   const [giftCardApplied, setGiftCardApplied] = useState(false);
@@ -503,6 +507,24 @@ export function CartDrawer({
                             >
                               <Bookmark className="h-4 w-4" />
                             </button>
+                            {onChatSeller && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChatSeller(
+                                    item.sellerId || 'bv_official_store',
+                                    item.sellerName || 'BV Shop Official',
+                                    item.title,
+                                    item.productId
+                                  )
+                                }
+                                className="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-[#F3E8FF] px-2 py-0.5 text-[10px] font-bold text-[#6D28D9] hover:bg-[#E9D5FF]"
+                                title={`Chat directly with ${item.sellerName || 'Seller'}`}
+                              >
+                                <MessageCircle className="h-3 w-3" />
+                                Seller Chat
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => onRemoveItem(item.productId)}
@@ -911,9 +933,9 @@ export function CartDrawer({
                 {/* Contextual Payment Gateway Details Panel */}
                 {(paymentChannel === 'UPI' || paymentChannel === 'PhonePe/GPay') && (
                   <div className="mt-2.5 space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 text-[11px] text-[#2B2B2B]">
-                    <p className="font-bold text-indigo-900">Instant UPI Gateway — Pay to Official ID</p>
+                    <p className="font-bold text-indigo-900">ALL UPI Apps (10 Gateways) — Pay to Official ID</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {(['PhonePe', 'GPay', 'Paytm', 'BHIM', 'Amazon Pay UPI'] as const).map((app) => (
+                      {['BV UPI', 'PhonePe', 'Google Pay', 'Paytm', 'BHIM', 'Amazon Pay UPI', 'CRED UPI', 'WhatsApp Pay', 'Super.money', 'FamPay'].map((app) => (
                         <button
                           key={app}
                           type="button"
@@ -954,32 +976,52 @@ export function CartDrawer({
 
                 {paymentChannel === 'Card' && (
                   <div className="mt-2.5 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px]">
-                    <div className="flex items-center justify-between">
-                      <p className="font-bold text-slate-900">Credit / Debit Card Gateway</p>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <p className="font-bold text-slate-900">ALL Cards Gateway (Debit &amp; Credit)</p>
                       <div className="flex gap-1">
-                        {(['Visa', 'Mastercard', 'RuPay'] as const).map((net) => (
+                        {(['Debit Card', 'Credit Card'] as const).map((k) => (
                           <button
-                            key={net}
+                            key={k}
                             type="button"
-                            onClick={() => setSelectedCardNet(net)}
+                            onClick={() => setCardKind(k)}
                             className={`cursor-pointer rounded px-2 py-0.5 text-[10px] font-bold ${
-                              selectedCardNet === net ? 'bg-[#2B2B2B] text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'
+                              cardKind === k ? 'bg-[#D41B5B] text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'
                             }`}
                           >
-                            {net}
+                            {k}
                           </button>
                         ))}
                       </div>
                     </div>
+                    <div className="flex flex-wrap gap-1">
+                      {['Visa', 'Mastercard', 'RuPay', 'American Express', 'Diners Club', 'Maestro'].map((net) => (
+                        <button
+                          key={net}
+                          type="button"
+                          onClick={() => setSelectedCardNet(net)}
+                          className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            selectedCardNet === net ? 'bg-[#2B2B2B] text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'
+                          }`}
+                        >
+                          {net}
+                        </button>
+                      ))}
+                    </div>
                     <p className="text-[10px] text-slate-600">
-                      For security, full card details are entered only inside the encrypted Razorpay checkout sheet after confirming your order.
+                      Selected: <strong>{selectedCardNet} {cardKind}</strong>. Card number/CVV is entered securely only inside Razorpay checkout after order confirmation.
                     </p>
                   </div>
                 )}
 
                 {paymentChannel === 'NetBanking' && (
-                  <div className="mt-2.5 space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/60 p-3 text-[11px]">
-                    <label className="block font-bold text-sky-900">Select Bank (Net Banking Gateway)</label>
+                  <div className="mt-2.5 space-y-2 rounded-xl border border-sky-200 bg-sky-50/60 p-3 text-[11px]">
+                    <label className="block font-bold text-sky-900">ALL Indian Banks — Net Banking (20 Banks)</label>
+                    <input
+                      value={bankSearch}
+                      onChange={(e) => setBankSearch(e.target.value)}
+                      placeholder="Search bank (e.g. SBI, HDFC, PNB, Canara)..."
+                      className="w-full rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] outline-none"
+                    />
                     <select
                       value={selectedBank}
                       onChange={(e) => setSelectedBank(e.target.value)}
@@ -992,19 +1034,34 @@ export function CartDrawer({
                         'Axis Bank',
                         'Kotak Mahindra Bank',
                         'Punjab National Bank (PNB)',
-                        'Bank of Baroda',
-                      ].map((b) => (
-                        <option key={b} value={b}>{b}</option>
-                      ))}
+                        'Bank of Baroda (BoB)',
+                        'Canara Bank',
+                        'Union Bank of India',
+                        'IndusInd Bank',
+                        'IDFC FIRST Bank',
+                        'Yes Bank',
+                        'Bank of India (BOI)',
+                        'Central Bank of India',
+                        'Indian Bank',
+                        'Federal Bank',
+                        'IDBI Bank',
+                        'RBL Bank',
+                        'UCO Bank',
+                        'South Indian Bank',
+                      ]
+                        .filter((b) => !bankSearch.trim() || b.toLowerCase().includes(bankSearch.trim().toLowerCase()))
+                        .map((b) => (
+                          <option key={b} value={b}>{b}</option>
+                        ))}
                     </select>
                   </div>
                 )}
 
                 {paymentChannel === 'Wallet' && (
                   <div className="mt-2.5 space-y-1.5 rounded-xl border border-purple-200 bg-purple-50/60 p-3 text-[11px]">
-                    <p className="font-bold text-purple-900">Select Wallet Gateway</p>
+                    <p className="font-bold text-purple-900">ALL Wallets Gateway (6 Wallets)</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {(['BV Wallet', 'Paytm Wallet', 'Amazon Pay', 'PhonePe Wallet', 'Mobikwik'] as const).map((w) => (
+                      {['BV Wallet', 'Paytm Wallet', 'Amazon Pay', 'PhonePe Wallet', 'Mobikwik', 'Freecharge'].map((w) => (
                         <button
                           key={w}
                           type="button"
@@ -1193,6 +1250,19 @@ export function CartDrawer({
                   : `Confirm Order · ${formatINR(total)}`}
               </button>
             )}
+            <a
+              href={`https://wa.me/918294903200?text=${encodeURIComponent(
+                `Hello BV Shop! I want to order:\n${items
+                  .map((i) => `- ${i.title} x${i.quantity} (${formatINR(i.price * i.quantity)})`)
+                  .join('\n')}\nTotal: ${formatINR(total)}\nPayment: ${paymentChannel}${customerName ? `\nName: ${customerName}` : ''}${pincode ? `\nPIN: ${pincode}` : ''}`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 flex w-full items-center justify-center gap-1.5 border border-emerald-600 bg-emerald-50 py-2.5 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Order on WhatsApp (+91 8294903200)
+            </a>
           </div>
         )}
       </aside>

@@ -128,6 +128,7 @@ import { getCouponBadgeText } from '../../lib/pincodeService';
 import { InvoiceModal } from '../ui/InvoiceModal';
 import { SafeImage } from '../ui/SafeImage';
 import { AdminAuthScreen } from './AdminAuthScreen';
+import { AdminDirectChatBox } from './AdminDirectChatBox';
 import {
   TOTAL_ADMIN_FEATURES_COUNT,
   loadAdminSettings,
@@ -1667,12 +1668,15 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
           ) : tab === 'pincodes' ? (
             <AdminPincodeCategoryTab darkMode={darkMode} onToast={onToast} />
           ) : tab === 'complaints' ? (
-            <AdminComplaintsWalletTab
-              darkMode={darkMode}
-              onToast={onToast}
-              extSettings={extSettings}
-              onSaveExtSettings={updateExtSettings}
-            />
+            <div className="space-y-6">
+              <AdminDirectChatBox darkMode={darkMode} onToast={onToast} />
+              <AdminComplaintsWalletTab
+                darkMode={darkMode}
+                onToast={onToast}
+                extSettings={extSettings}
+                onSaveExtSettings={updateExtSettings}
+              />
+            </div>
           ) : tab === 'fraud' ? (
             <AdminFraudBackupApiTab
               darkMode={darkMode}

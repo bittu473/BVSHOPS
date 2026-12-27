@@ -41,6 +41,7 @@ interface ProductModalProps {
   onBuyNow?: (product: Product, qty: number) => void;
   onToggleWishlist: (product: Product) => void;
   onReviewAdded: (review: Review) => void;
+  onChatSeller?: (sellerId: string, sellerName: string, product: Product) => void;
   onRequireAuth: () => void;
   onToast: (msg: string) => void;
 }
@@ -61,6 +62,7 @@ export function ProductModal({
   onBuyNow,
   onToggleWishlist,
   onReviewAdded,
+  onChatSeller,
   onRequireAuth,
   onToast,
 }: ProductModalProps) {
@@ -298,6 +300,22 @@ export function ProductModal({
                 <Store className="h-3 w-3" />
                 {followedShops.includes(product.sellerName || 'BV Shop Official') ? 'Following' : 'Follow Shop'}
               </button>
+              {onChatSeller && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChatSeller(
+                      product.sellerId || 'bv_official_store',
+                      product.sellerName || 'BV Shop Official',
+                      product
+                    )
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#6D28D9] px-3 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-[#5B21B6]"
+                >
+                  <MessageCircleQuestion className="h-3 w-3" />
+                  Chat with {product.sellerName || 'Seller'}
+                </button>
+              )}
             </div>
           </div>
 
