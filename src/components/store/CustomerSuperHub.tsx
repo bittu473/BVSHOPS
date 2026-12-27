@@ -855,7 +855,7 @@ export function Features175Drawer({
 }: {
   open: boolean;
   onClose: () => void;
-  onJump: (target: SuperFeatureJump) => void;
+  onJump: (target: SuperFeatureJump, featureId?: number) => void;
 }) {
   const [query, setQuery] = useState('');
   const [catNum, setCatNum] = useState<number | 'all'>('all');
@@ -885,7 +885,7 @@ export function Features175Drawer({
               <Sparkles className="h-5 w-5 text-amber-300" />
               BV SHOP Customer Panel — All {TOTAL_CUSTOMER_175_COUNT} Features (1–175)
             </h2>
-            <p className="text-[11px] text-white/85">Every requested feature numbered 1 to 175 with live jump links.</p>
+            <p className="text-[11px] text-white/85">Tap any numbered feature (1 to 175) to launch it live right now.</p>
           </div>
           <button type="button" onClick={onClose} className="cursor-pointer rounded-full bg-white/20 p-2 hover:bg-white/30">
             <X className="h-4 w-4" />
@@ -947,12 +947,27 @@ export function Features175Drawer({
                     Open →
                   </button>
                 </div>
-                <div className="grid grid-cols-1 gap-1 p-3 text-[11px] sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-1.5 p-3 text-[11px] sm:grid-cols-2">
                   {sec.matched.map((item) => (
-                    <div key={item.id} className="flex items-start gap-1.5">
-                      <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
-                      <span><strong className="font-mono text-[#66585E]">{item.id}.</strong> {item.name}</span>
-                    </div>
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onJump(sec.jump, item.id);
+                        onClose();
+                      }}
+                      className="group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg border border-transparent bg-[#FFFAFC] px-2 py-1.5 text-left transition hover:border-[#D41B5B]/40 hover:bg-[#FFF0F6]"
+                    >
+                      <span className="flex min-w-0 items-start gap-1.5">
+                        <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
+                        <span className="leading-snug text-[#2B2B2B] group-hover:text-[#D41B5B]">
+                          <strong className="font-mono text-[#66585E]">{item.id}.</strong> {item.name}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[10px] font-bold text-[#D41B5B] opacity-60 transition group-hover:opacity-100">
+                        Open →
+                      </span>
+                    </button>
                   ))}
                 </div>
               </div>

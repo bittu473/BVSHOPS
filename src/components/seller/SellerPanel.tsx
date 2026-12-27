@@ -640,7 +640,7 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
     setOwnerName('Preview Seller');
     setTagline('Local Sandbox Mode · 500 Seller Tools');
     setProducts(
-      ORIGINAL_CATALOG_PRODUCTS.slice(0, 6).map((p, idx) => ({
+      ORIGINAL_CATALOG_PRODUCTS.slice(0, 25).map((p, idx) => ({
         ...p,
         id: `preview-seller-prod-${idx + 1}`,
         createdAt: null,

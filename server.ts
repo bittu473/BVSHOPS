@@ -53,7 +53,7 @@ async function startServer() {
       service: 'bv-shop-backend',
       timestamp: new Date().toISOString(),
       razorpayConfigured: rzp.configured,
-      firebaseProject: 'sonic-glazing-469014-j0',
+      firebaseProject: 'bvshop-b9159',
     });
   });
 

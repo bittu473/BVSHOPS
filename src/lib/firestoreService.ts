@@ -362,7 +362,7 @@ export async function loadActiveProducts(): Promise<Product[]> {
   const path = 'products';
   try {
     const snap = await getDocs(
-      query(collection(db, 'products'), where('status', '==', 'active'), limit(80))
+      query(collection(db, 'products'), where('status', '==', 'active'), limit(150))
     );
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }));
   } catch (error) {

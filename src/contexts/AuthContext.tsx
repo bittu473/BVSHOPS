@@ -14,6 +14,7 @@ import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   RecaptchaVerifier,
+  sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
@@ -36,6 +37,7 @@ interface AuthContextValue {
   privateInfo: UserPrivateInfo | null;
   sellerStore: SellerStore | null;
   isAdmin: boolean;
+  emailVerified: boolean;
   authBusy: boolean;
   authError: string | null;
   otpSent: boolean;
@@ -44,6 +46,8 @@ interface AuthContextValue {
   signInWithGoogle: () => Promise<boolean>;
   signInWithEmail: (email: string, password: string) => Promise<boolean>;
   registerWithEmail: (name: string, email: string, password: string) => Promise<boolean>;
+  sendVerificationEmail: () => Promise<boolean>;
+  reloadUserAuth: () => Promise<boolean>;
   sendPhoneOtp: (phoneE164: string, containerId: string) => Promise<boolean>;
   confirmPhoneOtp: (code: string) => Promise<boolean>;
   resetOtpState: () => void;
@@ -63,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
   const [sellerStore, setSellerStore] = useState<SellerStore | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [otpSent, setOtpSent] = useState(false);
@@ -97,8 +102,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPrivateInfo(null);
       setSellerStore(null);
       setIsAdmin(false);
+      setEmailVerified(false);
       return;
     }
+    setEmailVerified(Boolean(firebaseUser.emailVerified));
 
     const email =
       firebaseUser.email ||
@@ -178,6 +185,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [user]);
 
+  const formatGoogleAuthError = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: unknown }).code) : '';
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    if (code === 'auth/unauthorized-domain') {
+      return `Domain "${host}" is not allowlisted in Firebase Authentication (${code}). Add it under Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
+    if (code === 'auth/popup-blocked') {
+      return `Your browser blocked the Google Sign-In popup (${code}). Please allow popups for this site and tap "Continue with Google" again.`;
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      return `Google Sign-In popup was closed before finishing (${code}). If you are inside a preview frame or mobile browser, allow popups / third-party cookies or open the app in a new tab.`;
+    }
+    if (code === 'auth/cancelled-popup-request') {
+      return `Another sign-in popup was already open (${code}). Please close extra popups and try once again.`;
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return `Google Sign-In provider is disabled in Firebase Console (${code}). Enable Google under Authentication → Sign-in method.`;
+    }
+    if (code === 'auth/account-exists-with-different-credential') {
+      return `This email is already linked to another sign-in method (${code}). Please sign in using that method first.`;
+    }
+    if (code === 'auth/network-request-failed') {
+      return `Network error while contacting Google Sign-In (${code}). Check your internet connection or disable strict ad-blockers/VPN and retry.`;
+    }
+    if (code === 'auth/user-disabled') {
+      return `This account has been disabled in Firebase Authentication (${code}).`;
+    }
+    if (code === 'auth/internal-error') {
+      return `Firebase Auth returned an internal error (${code}). Open this app in a full browser tab (not restricted iframe) and check browser console.`;
+    }
+    return `Google Sign-In failed${code ? ` (${code})` : ''}. Allow popups or open the app in a new browser tab and try again.`;
+  };
+
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
     setAuthBusy(true);
     setAuthError(null);
@@ -185,15 +226,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await signInWithPopup(auth, googleProvider);
       return true;
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to complete sign-in. Please try again.';
-      if (!message.includes('popup-closed-by-user')) {
-        setAuthError(
-          message.includes('unauthorized-domain')
-            ? 'This domain is not yet allowlisted in Firebase Authentication.'
-            : 'Sign-in could not be completed. Please allow popups and try again.'
-        );
-      }
+      console.error('Google sign-in error:', err);
+      setAuthError(formatGoogleAuthError(err));
       return false;
     } finally {
       setAuthBusy(false);
@@ -203,22 +237,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const formatEmailAuthError = (err: unknown): string => {
     const code =
       typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: unknown }).code) : '';
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
     if (code === 'auth/operation-not-allowed') {
-      return 'Email/Password sign-in is not enabled yet in Firebase Console. Use "Continue with Google" to access all 3 panels right now.';
+      return `Email/Password sign-in is not enabled in Firebase Console (${code}). Enable Email/Password under Authentication → Sign-in method, or use "Continue with Google".`;
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return `Domain "${host}" is not allowlisted in Firebase Authentication (${code}).`;
     }
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-      return 'Invalid email or password. Try again or continue with Google.';
+      return `Invalid email or password (${code}). If you created this account with Google, click "Continue with Google" instead.`;
     }
     if (code === 'auth/email-already-in-use') {
-      return 'An account already exists with this email. Sign in instead or use Google.';
+      return `An account already exists with this email (${code}). Sign in instead or use Google.`;
     }
     if (code === 'auth/weak-password') {
-      return 'Please choose a stronger password (at least 6 characters).';
+      return `Please choose a stronger password (at least 6 characters) (${code}).`;
     }
     if (code === 'auth/invalid-email') {
-      return 'Please enter a valid email address.';
+      return `Please enter a valid email address (${code}).`;
     }
-    return 'Unable to authenticate with email right now. Please continue with Google.';
+    if (code === 'auth/too-many-requests') {
+      return `Too many failed attempts (${code}). Wait a few minutes or continue with Google.`;
+    }
+    if (code === 'auth/network-request-failed') {
+      return `Network error during email sign-in (${code}). Check your connection and retry.`;
+    }
+    if (code === 'auth/user-disabled') {
+      return `This account has been disabled (${code}).`;
+    }
+    return `Unable to authenticate with email right now${code ? ` (${code})` : ''}. Please continue with Google.`;
   };
 
   const formatPhoneAuthError = (err: unknown): string => {
@@ -327,6 +374,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (name.trim()) {
           await updateProfile(cred.user, { displayName: name.trim() });
         }
+        await sendEmailVerification(cred.user).catch(() => undefined);
         return true;
       } catch (err) {
         setAuthError(formatEmailAuthError(err));
@@ -337,6 +385,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     []
   );
+
+  const sendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    if (!auth.currentUser) return false;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      return true;
+    } catch (err) {
+      setAuthError(formatEmailAuthError(err));
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const reloadUserAuth = useCallback(async (): Promise<boolean> => {
+    if (!auth.currentUser) return false;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      const refreshed = auth.currentUser;
+      setUser(refreshed);
+      await hydrateUser(refreshed);
+      return Boolean(refreshed.emailVerified);
+    } catch (err) {
+      console.error('Auth reload error:', err);
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [hydrateUser]);
 
   const sendPasswordReset = useCallback(async (email: string): Promise<boolean> => {
     setAuthBusy(true);
@@ -361,6 +443,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPrivateInfo(null);
       setSellerStore(null);
       setIsAdmin(false);
+      setEmailVerified(false);
     } finally {
       setAuthBusy(false);
     }
@@ -391,6 +474,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       privateInfo,
       sellerStore,
       isAdmin,
+      emailVerified,
       authBusy,
       authError,
       otpSent,
@@ -399,6 +483,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogle,
       signInWithEmail,
       registerWithEmail,
+      sendVerificationEmail,
+      reloadUserAuth,
       sendPhoneOtp,
       confirmPhoneOtp,
       resetOtpState,
@@ -415,6 +501,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       privateInfo,
       sellerStore,
       isAdmin,
+      emailVerified,
       authBusy,
       authError,
       otpSent,
@@ -423,6 +510,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogle,
       signInWithEmail,
       registerWithEmail,
+      sendVerificationEmail,
+      reloadUserAuth,
       sendPhoneOtp,
       confirmPhoneOtp,
       resetOtpState,

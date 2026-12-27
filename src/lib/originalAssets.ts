@@ -1,3 +1,4 @@
+import { EXTRA_90_CATALOG_PRODUCTS } from './catalog100';
 import type { Coupon, Product, ProductCategory, Review, StoreSettings } from './types';
 
 export const ORIGINAL_ASSETS = {
@@ -79,6 +80,7 @@ export const CATEGORY_SHOWCASE: {
   { name: 'Hair Care', image: ORIGINAL_ASSETS.catHaircare, subtitle: 'Oils & Masks' },
   { name: 'Body Care', image: ORIGINAL_ASSETS.catBodycare, subtitle: 'Lotions & Scrubs' },
   { name: 'Combos', image: ORIGINAL_ASSETS.catCombos, subtitle: 'Gift Editions' },
+  { name: 'Fragrance', image: ORIGINAL_ASSETS.prodGiftBoxCombo, subtitle: 'Perfumes & Mists' },
 ];
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
@@ -281,6 +283,7 @@ export const ORIGINAL_CATALOG_PRODUCTS: Omit<Product, 'createdAt' | 'updatedAt'>
     rating: 4.6,
     reviewCount: 389,
   },
+  ...EXTRA_90_CATALOG_PRODUCTS,
 ];
 
 export const INITIAL_COUPONS: Omit<Coupon, 'createdAt' | 'updatedAt'>[] = [

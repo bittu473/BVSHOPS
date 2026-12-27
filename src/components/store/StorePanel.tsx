@@ -356,7 +356,182 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
     });
   };
 
-  const handleJump175 = (target: SuperFeatureJump) => {
+  const handleJump175 = (target: SuperFeatureJump, featureId?: number) => {
+    const openFeaturedProduct = (note: string) => {
+      if (products.length > 0) {
+        setSelectedProduct(products[0]);
+        onToast(note);
+        return;
+      }
+      setActiveTab('shop');
+    };
+
+    if (featureId) {
+      // Account / Login (#1–#7)
+      if (featureId >= 1 && featureId <= 7) {
+        onOpenAuth('store');
+        return;
+      }
+      // Profile, Addresses, Login History, Biometric Lock, Delete, Logout All (#8–#15)
+      if (featureId >= 8 && featureId <= 15) {
+        if (!user) {
+          onOpenAuth('store');
+          return;
+        }
+        setAccountSubTab('settings');
+        setActiveTab('account');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      // Offers / Deals (#17–#22)
+      if (featureId >= 17 && featureId <= 19) {
+        setActiveTab('offers');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      // BV Live Video Shopping / BV Play Game (#29–#30, #165–#167)
+      if (featureId === 29 || featureId === 30 || (featureId >= 156 && featureId <= 174)) {
+        setActiveTab('home');
+        window.setTimeout(() => {
+          document.getElementById('bv-super-services-zone')?.scrollIntoView({ behavior: 'smooth' });
+        }, 120);
+        return;
+      }
+      // Voice / Barcode / Photo Search (#32, #33, #34, #164)
+      if (featureId === 32) {
+        setSearchToolMode('voice');
+        return;
+      }
+      if (featureId === 33) {
+        setSearchToolMode('barcode');
+        return;
+      }
+      if (featureId === 34 || featureId === 164) {
+        setSearchToolMode('photo');
+        return;
+      }
+      // Specific Shop Filters & Sort (#37–#43)
+      if (featureId === 37) {
+        setSortBy('price-asc');
+        setActiveTab('shop');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        onToast('Sorted: Price Low to High');
+        return;
+      }
+      if (featureId === 38) {
+        setSortBy('price-desc');
+        setActiveTab('shop');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        onToast('Sorted: Price High to Low');
+        return;
+      }
+      if (featureId === 39) {
+        setMinRating(4);
+        setActiveTab('shop');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        onToast('Filtered: Rating 4+ Stars');
+        return;
+      }
+      if (featureId === 40) {
+        setMinDiscountPct(50);
+        setActiveTab('shop');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        onToast('Filtered: Discount 50%+');
+        return;
+      }
+      if (featureId === 42) {
+        handleUpdateSuperMember({ ...superMember, bvAssuredOnly: true });
+        setActiveTab('shop');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        onToast('Filtered: BV Assured Products');
+        return;
+      }
+      if (featureId === 43) {
+        setSortBy('discount');
+        setActiveTab('shop');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      // Product Page features (#44–#63, #65)
+      if ((featureId >= 44 && featureId <= 63) || featureId === 65) {
+        openFeaturedProduct(`Opened live product view for feature #${featureId}`);
+        return;
+      }
+      // Compare 2–3 Products (#64)
+      if (featureId === 64) {
+        setShowCompareModal(true);
+        return;
+      }
+      // Cart & Checkout / All Payment Gateways (#66–#69, #74–#95)
+      if ((featureId >= 66 && featureId <= 69) || (featureId >= 74 && featureId <= 95)) {
+        setCartOpen(true);
+        return;
+      }
+      // Wishlists & Offline Wishlist (#70–#73, #175)
+      if ((featureId >= 70 && featureId <= 73) || featureId === 175) {
+        setActiveTab('wishlist');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      // Orders / Tracking / Returns / Refunds (#96–#125)
+      if (featureId >= 96 && featureId <= 125) {
+        if (!user) {
+          onOpenAuth('store');
+          return;
+        }
+        setAccountSubTab('orders');
+        setActiveTab('account');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      // Rewards / SuperCoins / Plus / VIP / Coupons / Scratch Card (#126–#140)
+      if (featureId >= 126 && featureId <= 140) {
+        if (!user) {
+          setActiveTab('offers');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        setAccountSubTab('wallet');
+        setActiveTab('account');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      // Policies (#148–#151)
+      if (featureId === 148) {
+        setActivePolicy('delivery');
+        return;
+      }
+      if (featureId === 149) {
+        setActivePolicy('return');
+        return;
+      }
+      if (featureId === 150) {
+        setActivePolicy('privacy');
+        return;
+      }
+      if (featureId === 151) {
+        setActivePolicy('terms');
+        return;
+      }
+      // Language / Dark Mode / Notifications / Version (#152–#155)
+      if (featureId >= 152 && featureId <= 155) {
+        if (!user) {
+          setActiveTab('help');
+        } else {
+          setAccountSubTab('settings');
+          setActiveTab('account');
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      // Support / Help (#141–#147)
+      if (featureId >= 141 && featureId <= 147) {
+        setActiveTab('help');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+    }
+
     if (target === 'compare') {
       setShowCompareModal(true);
       return;
@@ -462,11 +637,14 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         ]);
         if (!active) return;
 
-        setProducts(
-          dbProducts.length > 0
-            ? dbProducts
-            : ORIGINAL_CATALOG_PRODUCTS.map((p) => ({ ...p }))
-        );
+        const catalogMap = new Map<string, Product>();
+        for (const p of ORIGINAL_CATALOG_PRODUCTS) {
+          catalogMap.set(p.id, { ...p });
+        }
+        for (const dbp of dbProducts) {
+          catalogMap.set(dbp.id, dbp);
+        }
+        setProducts(Array.from(catalogMap.values()));
         const mergedCoupons =
           dbCoupons.length > 0 ? [...dbCoupons] : INITIAL_COUPONS.map((c) => ({ ...c }));
         for (const requiredCode of ['BVSHOP50', 'BITTU100']) {
@@ -1755,7 +1933,7 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
                 See All →
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-4 sm:grid-cols-5">
+            <div className="grid grid-cols-3 gap-4 sm:grid-cols-6">
               {CATEGORY_SHOWCASE.map((cat) => (
                 <button
                   key={cat.name}

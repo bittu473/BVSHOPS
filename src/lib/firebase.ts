@@ -6,7 +6,10 @@ import firebaseConfig from '../../firebase-applet-config.json';
 export const BOOTSTRAP_ADMIN_EMAIL = 'bittukumarparewa91029@gmail.com';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db =
+  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(app);
 export const auth = getAuth(app);
 
 // Persist authenticated sessions across page reloads & tabs

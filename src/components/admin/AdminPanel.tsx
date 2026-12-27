@@ -355,7 +355,7 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
     try {
       await publishInitialCatalogToFirestore(user.uid);
       await fetchAllAdminData();
-      onToast('All 10 original BV Shop products, coupons, reviews & settings published to Firestore!');
+      onToast(`All ${ORIGINAL_CATALOG_PRODUCTS.length} BV Shop products, coupons, reviews & settings published to Firestore!`);
     } catch {
       onToast('Could not publish catalog.');
     } finally {
@@ -615,7 +615,7 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
               <div>
                 <p className="text-sm font-bold text-[#141932]">Publish BV Shop Original Catalog to Firestore</p>
                 <p className="text-xs text-slate-600">
-                  One click persists all 10 original beauty products, 3 coupons, 3 customer reviews, and global settings into your live database.
+                  One click persists all {ORIGINAL_CATALOG_PRODUCTS.length} BV Shop beauty &amp; fragrance products, {INITIAL_COUPONS.length} coupons, {INITIAL_REVIEWS.length} customer reviews, and global settings into your live database.
                 </p>
               </div>
               <button
@@ -1634,7 +1634,7 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
                 <div className="rounded-2xl border border-[#DCE2F0] bg-white p-6">
                   <h2 className="font-display text-xl font-bold">Architecture &amp; Security</h2>
                   <ul className="mt-3 space-y-2 text-sm text-slate-600">
-                    <li>Firebase Project: <code className="font-mono text-xs text-blue-700">sonic-glazing-469014-j0</code></li>
+                    <li>Firebase Project: <code className="font-mono text-xs text-blue-700">bvshop-b9159</code></li>
                     <li>Auth: Google Sign-In unified across Store, Seller &amp; Admin</li>
                     <li>Isolated PII under <code>/users/&#123;uid&#125;/private/info</code></li>
                     <li>Security Rules: Role-based checks deployed &amp; verified</li>

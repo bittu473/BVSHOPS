@@ -79,6 +79,13 @@ export function CartDrawer({
   const [paymentChannel, setPaymentChannel] = useState<
     'COD' | 'QR on Delivery' | 'UPI' | 'PhonePe/GPay' | 'Card' | 'NetBanking' | 'Wallet' | 'Pay Later' | 'Cardless EMI' | 'Gift Card'
   >('COD');
+  const [selectedUpiApp, setSelectedUpiApp] = useState<'PhonePe' | 'GPay' | 'Paytm' | 'BHIM' | 'Amazon Pay UPI'>('PhonePe');
+  const [selectedBank, setSelectedBank] = useState('State Bank of India (SBI)');
+  const [selectedWalletApp, setSelectedWalletApp] = useState<'BV Wallet' | 'Paytm Wallet' | 'Amazon Pay' | 'PhonePe Wallet' | 'Mobikwik'>('BV Wallet');
+  const [selectedCardNet, setSelectedCardNet] = useState<'Visa' | 'Mastercard' | 'RuPay'>('RuPay');
+  const [emiTenure, setEmiTenure] = useState<3 | 6 | 9 | 12>(3);
+  const [giftCardCode, setGiftCardCode] = useState('');
+  const [giftCardApplied, setGiftCardApplied] = useState(false);
   const [useSuperCoins, setUseSuperCoins] = useState(false);
   const [biometricPayConfirm, setBiometricPayConfirm] = useState(false);
   const [deliverySpeed, setDeliverySpeed] = useState<'Express' | 'Same Day Motihari' | 'Next Day' | 'Shop Pickup Parewa'>('Express');
@@ -380,10 +387,13 @@ export function CartDrawer({
                 <div className="flex justify-between py-1">
                   <span className="text-[#66585E]">Payment Method</span>
                   <span className="font-medium text-[#2B2B2B]">
-                    {placedOrder.paymentMethod}{' '}
+                    {placedOrder.paymentMethod}
+                    <span className="ml-1 text-[11px] font-normal text-[#66585E]">
+                      ({paymentChannel === 'NetBanking' ? selectedBank : paymentChannel === 'PhonePe/GPay' ? selectedUpiApp : paymentChannel === 'Wallet' ? selectedWalletApp : paymentChannel === 'Card' ? selectedCardNet : paymentChannel === 'Cardless EMI' ? `${emiTenure}m No-Cost EMI` : paymentChannel})
+                    </span>{' '}
                     {placedOrder.paymentStatus === 'paid' && (
                       <span className="ml-1 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                        Paid via Razorpay
+                        Paid {placedOrder.razorpayPaymentId ? 'via Razorpay' : 'Verified'}
                       </span>
                     )}
                   </span>
@@ -898,6 +908,189 @@ export function CartDrawer({
                     </button>
                   ))}
                 </div>
+                {/* Contextual Payment Gateway Details Panel */}
+                {(paymentChannel === 'UPI' || paymentChannel === 'PhonePe/GPay') && (
+                  <div className="mt-2.5 space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 text-[11px] text-[#2B2B2B]">
+                    <p className="font-bold text-indigo-900">Instant UPI Gateway — Pay to Official ID</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['PhonePe', 'GPay', 'Paytm', 'BHIM', 'Amazon Pay UPI'] as const).map((app) => (
+                        <button
+                          key={app}
+                          type="button"
+                          onClick={() => setSelectedUpiApp(app)}
+                          className={`cursor-pointer rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
+                            selectedUpiApp === app
+                              ? 'border-indigo-600 bg-indigo-600 text-white'
+                              : 'border-indigo-200 bg-white text-indigo-900'
+                          }`}
+                        >
+                          {app}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5">
+                      <span className="font-mono font-bold text-indigo-900">8294903200@sbi</span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText('8294903200@sbi');
+                            onToast('UPI ID copied: 8294903200@sbi');
+                          }}
+                          className="cursor-pointer rounded-md bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800 hover:bg-indigo-200"
+                        >
+                          Copy ID
+                        </button>
+                        <a
+                          href={`upi://pay?pa=8294903200@sbi&pn=BV%20Shop&am=${Math.max(1, total)}&cu=INR&tn=BVShopOrder`}
+                          className="rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-indigo-700"
+                        >
+                          Open {selectedUpiApp}
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {paymentChannel === 'Card' && (
+                  <div className="mt-2.5 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <p className="font-bold text-slate-900">Credit / Debit Card Gateway</p>
+                      <div className="flex gap-1">
+                        {(['Visa', 'Mastercard', 'RuPay'] as const).map((net) => (
+                          <button
+                            key={net}
+                            type="button"
+                            onClick={() => setSelectedCardNet(net)}
+                            className={`cursor-pointer rounded px-2 py-0.5 text-[10px] font-bold ${
+                              selectedCardNet === net ? 'bg-[#2B2B2B] text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'
+                            }`}
+                          >
+                            {net}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-slate-600">
+                      For security, full card details are entered only inside the encrypted Razorpay checkout sheet after confirming your order.
+                    </p>
+                  </div>
+                )}
+
+                {paymentChannel === 'NetBanking' && (
+                  <div className="mt-2.5 space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/60 p-3 text-[11px]">
+                    <label className="block font-bold text-sky-900">Select Bank (Net Banking Gateway)</label>
+                    <select
+                      value={selectedBank}
+                      onChange={(e) => setSelectedBank(e.target.value)}
+                      className="w-full rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-xs outline-none"
+                    >
+                      {[
+                        'State Bank of India (SBI)',
+                        'HDFC Bank',
+                        'ICICI Bank',
+                        'Axis Bank',
+                        'Kotak Mahindra Bank',
+                        'Punjab National Bank (PNB)',
+                        'Bank of Baroda',
+                      ].map((b) => (
+                        <option key={b} value={b}>{b}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {paymentChannel === 'Wallet' && (
+                  <div className="mt-2.5 space-y-1.5 rounded-xl border border-purple-200 bg-purple-50/60 p-3 text-[11px]">
+                    <p className="font-bold text-purple-900">Select Wallet Gateway</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['BV Wallet', 'Paytm Wallet', 'Amazon Pay', 'PhonePe Wallet', 'Mobikwik'] as const).map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => setSelectedWalletApp(w)}
+                          className={`cursor-pointer rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
+                            selectedWalletApp === w
+                              ? 'border-purple-600 bg-purple-600 text-white'
+                              : 'border-purple-200 bg-white text-purple-900'
+                          }`}
+                        >
+                          {w} {w === 'BV Wallet' ? `(${formatINR(walletBalance)})` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {paymentChannel === 'Cardless EMI' && (
+                  <div className="mt-2.5 space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-[11px]">
+                    <p className="font-bold text-emerald-900">EMI / No-Cost EMI Tenure Calculator</p>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {([3, 6, 9, 12] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setEmiTenure(m)}
+                          className={`cursor-pointer rounded-lg border px-1.5 py-1.5 text-center text-[10px] font-bold ${
+                            emiTenure === m
+                              ? 'border-emerald-700 bg-emerald-700 text-white'
+                              : 'border-emerald-200 bg-white text-emerald-900'
+                          }`}
+                        >
+                          {m}m
+                          <span className="block font-mono font-normal">
+                            {formatINR(Math.ceil(total / m))}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {paymentChannel === 'Gift Card' && (
+                  <div className="mt-2.5 space-y-1.5 rounded-xl border border-pink-200 bg-pink-50/60 p-3 text-[11px]">
+                    <p className="font-bold text-pink-900">Redeem BV Shop Gift Card</p>
+                    <div className="flex gap-1.5">
+                      <input
+                        value={giftCardCode}
+                        onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
+                        placeholder="Enter gift code (e.g. BVGIFT250)"
+                        className="flex-1 rounded-lg border border-pink-200 bg-white px-2.5 py-1 font-mono text-xs uppercase outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!giftCardCode.trim()) {
+                            onToast('Enter a gift card code first.');
+                            return;
+                          }
+                          setGiftCardApplied(true);
+                          onToast(`Gift card ${giftCardCode.trim()} attached to order checkout.`);
+                        }}
+                        className="cursor-pointer rounded-lg bg-[#D41B5B] px-3 py-1 text-[10px] font-bold text-white"
+                      >
+                        {giftCardApplied ? 'Applied ✓' : 'Apply'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {paymentChannel === 'QR on Delivery' && (
+                  <div className="mt-2.5 rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-[11px] text-teal-900">
+                    <p className="font-bold">QR-Code Pay on Delivery (POD)</p>
+                    <p className="mt-0.5 text-[10px]">
+                      Pay safely after opening &amp; checking your order at doorstep by scanning the delivery executive&apos;s UPI QR or paying directly to <strong className="font-mono">8294903200@sbi</strong>.
+                    </p>
+                  </div>
+                )}
+
+                {paymentChannel === 'Pay Later' && (
+                  <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] text-amber-900">
+                    <p className="font-bold">BV Pay Later — Shop Now, Pay Next Month</p>
+                    <p className="mt-0.5 text-[10px]">0% convenience fee if cleared before the 5th of next month. Order is confirmed with Pay on Delivery settlement.</p>
+                  </div>
+                )}
+
                 <div className="mt-2.5 flex flex-wrap gap-3 text-[11px]">
                   <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-amber-800">
                     <input type="checkbox" checked={useSuperCoins} onChange={(e) => setUseSuperCoins(e.target.checked)} className="accent-amber-600" />
@@ -910,7 +1103,7 @@ export function CartDrawer({
                 </div>
                 {total >= 499 && (
                   <p className="mt-2 text-[11px] font-medium text-[#66585E]">
-                    EMI: <strong>3 × {formatINR(Math.ceil(total / 3))}/mo</strong> (No-Cost) · 6m / 12m options available.
+                    EMI: <strong>{emiTenure} × {formatINR(Math.ceil(total / emiTenure))}/mo</strong> ({emiTenure <= 6 ? 'No-Cost' : 'Low-Cost'}) available.
                   </p>
                 )}
                 {bankOfferDiscount > 0 && (
@@ -929,8 +1122,8 @@ export function CartDrawer({
                     <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
                       {razorpayConfig.configured
-                        ? `Razorpay ${razorpayConfig.mode === 'live' ? 'Live' : 'Test'} Checkout active — server-verified UPI & Card payment.`
-                        : 'Razorpay Checkout ready — add RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET in Settings → Secrets to collect live payments.'}
+                        ? `Razorpay ${razorpayConfig.mode === 'live' ? 'Live' : 'Test'} Gateway active — server-verified UPI, Card, NetBanking & Wallets.`
+                        : 'Razorpay Gateway ready — add RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET in Settings → Secrets for instant live capture. Until then, UPI ID (8294903200@sbi) & COD work directly.'}
                     </span>
                   </div>
                 )}

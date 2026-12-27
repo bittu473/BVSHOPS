@@ -17,6 +17,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { BOOTSTRAP_ADMIN_EMAIL } from '../../lib/firebase';
 import { ORIGINAL_ASSETS } from '../../lib/originalAssets';
 
 interface AdminAuthScreenProps {
@@ -63,7 +64,17 @@ export function AdminAuthScreen({
   onEnterPreview,
   onReturnStore,
 }: AdminAuthScreenProps) {
-  const { signInWithGoogle, signInWithEmail, registerWithEmail, authBusy, authError } = useAuth();
+  const {
+    signInWithGoogle,
+    signInWithEmail,
+    registerWithEmail,
+    sendVerificationEmail,
+    reloadUserAuth,
+    signOutUser,
+    emailVerified,
+    authBusy,
+    authError,
+  } = useAuth();
 
   const [mode, setMode] = useState<AdminAuthMode>('login');
   const [fullName, setFullName] = useState('');
@@ -100,25 +111,34 @@ export function AdminAuthScreen({
       if (password.length >= 6) {
         const ok = await registerWithEmail(fullName, email, password);
         if (ok) {
-          setInlineMsg('Account registered! Admin role is granted by an authorized Super Admin.');
+          setInlineMsg('Account registered! Verification link sent to your email. Verify your email (or use Google Sign-In) to unlock Admin access.');
           return;
         }
         return;
       }
-      await handleDirectGoogle();
+      setInlineMsg('Password must be at least 6 characters, or click "Register Instantly with Google".');
       return;
     }
 
-    // Login mode: try email/password only if user actually typed a password, otherwise 1-tap Google Sign-In
-    if (isEmailValid && password.length >= 6) {
-      await signInWithEmail(email, password);
+    if (!isEmailValid) {
+      setInlineMsg('Please enter a valid email address.');
       return;
     }
-    await handleDirectGoogle();
+    if (password.length < 6) {
+      setInlineMsg('Enter your password (6+ characters) to sign in with Email, or click "Continue with Google".');
+      return;
+    }
+    await signInWithEmail(email, password);
   };
 
   const errorBannerText = inlineMsg || authError;
-  const isProviderDisabled = Boolean(authError && authError.toLowerCase().includes('not enabled'));
+  const isProviderDisabled = Boolean(
+    authError && (authError.toLowerCase().includes('not enabled') || authError.includes('operation-not-allowed'))
+  );
+  const isSignedInAsBootstrapUnverified =
+    Boolean(currentUserEmail) &&
+    (currentUserEmail || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
+    !emailVerified;
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#060812] px-4 py-8 text-white">
@@ -303,9 +323,70 @@ export function AdminAuthScreen({
               <div className="h-px flex-1 bg-white/10" />
             </div>
 
-            {currentUserEmail && (
+            {currentUserEmail && isSignedInAsBootstrapUnverified && (
+              <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3.5 py-3 text-xs text-amber-100">
+                <p>
+                  Signed in as <strong>{currentUserEmail}</strong>, but this email is <strong>not verified yet</strong>. Admin security rules require a verified email.
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={async () => {
+                      const ok = await sendVerificationEmail();
+                      if (ok) setInlineMsg('Verification email sent! Open the link in your inbox, then tap "I\'ve Verified — Refresh".');
+                    }}
+                    className="cursor-pointer rounded-full bg-amber-400 px-3 py-1 text-[11px] font-bold text-[#0D1120] hover:bg-amber-300 disabled:opacity-60"
+                  >
+                    Send Verification Email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={async () => {
+                      const verified = await reloadUserAuth();
+                      if (!verified) setInlineMsg('Email is still unverified. Click the link in your inbox first, or use "Continue with Google".');
+                    }}
+                    className="cursor-pointer rounded-full border border-amber-300/60 px-3 py-1 text-[11px] font-bold text-amber-100 hover:bg-amber-500/20 disabled:opacity-60"
+                  >
+                    I&apos;ve Verified — Refresh
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void signOutUser()}
+                    className="cursor-pointer rounded-full border border-white/25 px-3 py-1 text-[11px] font-semibold text-white hover:bg-white/10"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {currentUserEmail && !isSignedInAsBootstrapUnverified && (
               <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-                Signed in as <strong>{currentUserEmail}</strong>. Switch to your authorized Super Admin Google account (<strong>bittukumarparewa91029@gmail.com</strong>) to unlock full platform controls.
+                <p>
+                  Signed in as <strong>{currentUserEmail}</strong>. Switch to your authorized Super Admin Google account (<strong>{BOOTSTRAP_ADMIN_EMAIL}</strong>) to unlock full platform controls.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handleDirectGoogle()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#0D1120]"
+                  >
+                    <GoogleGlyph />
+                    Switch Google Account
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void signOutUser()}
+                    className="cursor-pointer rounded-full border border-white/25 px-3 py-1 text-[11px] font-semibold text-white hover:bg-white/10"
+                  >
+                    Sign Out
+                  </button>
+                </div>
               </div>
             )}
 
