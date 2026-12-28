@@ -163,10 +163,16 @@ import {
 import { CustomerAccountHub } from './CustomerAccountHub';
 import { DirectSellerChatModal, type DirectChatTarget } from './DirectSellerChatModal';
 import { LiveTrackingModal } from './LiveTrackingModal';
+import { Missing12Hub } from '../shared/Missing12Hub';
 import { PolicyModal, type PolicyDocKey } from './PolicyModal';
 import { ProductModal } from './ProductModal';
 import { StoreFooter } from './StoreFooter';
 import { SupportChatWidget } from './SupportChatWidget';
+import {
+  HUB12_SYNC_EVENT,
+  loadHub12State,
+  type Hub12State,
+} from '../../lib/hub12Store';
 
 interface StorePanelProps {
   onSwitchPanel: (panel: PanelView) => void;
@@ -323,6 +329,14 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [searchToolMode, setSearchToolMode] = useState<'voice' | 'barcode' | 'photo' | null>(null);
   const [directChatTarget, setDirectChatTarget] = useState<DirectChatTarget | null>(null);
+  const [showHub12, setShowHub12] = useState(false);
+  const [hub12, setHub12] = useState<Hub12State>(() => loadHub12State());
+
+  useEffect(() => {
+    const syncHub = () => setHub12(loadHub12State());
+    window.addEventListener(HUB12_SYNC_EVENT, syncHub);
+    return () => window.removeEventListener(HUB12_SYNC_EVENT, syncHub);
+  }, []);
 
   useEffect(() => {
     saveOfflineWishlistSnapshot(
@@ -1160,16 +1174,20 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
           onClick={() => handleOpenProduct(product)}
         >
           <SafeImage
-            src={product.image}
+            src={hub12.customImages[product.id] || product.image}
             alt={product.title}
             fallbackLabel={product.title}
             className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
-          {product.highlight && (
+          {hub12.clearanceIds.includes(product.id) ? (
+            <span className="absolute left-3 top-3 rounded-full bg-gradient-to-r from-rose-600 to-orange-500 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-sm">
+              50% Clearance
+            </span>
+          ) : product.highlight ? (
             <span className="absolute left-3 top-3 rounded-full bg-gradient-to-r from-[#D41B5B] to-[#FF4D8D] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
               {product.highlight}
             </span>
-          )}
+          ) : null}
           <button
             type="button"
             onClick={(e) => {
@@ -1272,6 +1290,13 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
             >
               <Sparkles className="h-3 w-3" />
               175 Features
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowHub12(true)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 px-2.5 py-1 text-[10px] font-extrabold text-[#1A1215] shadow-xs hover:opacity-95 sm:px-3 sm:text-[11px]"
+            >
+              12 Hub
             </button>
             <button
               type="button"
@@ -3720,6 +3745,17 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
           </div>
         </div>
       )}
+      <Missing12Hub
+        open={showHub12}
+        context="customer"
+        products={products}
+        orders={orders}
+        onClose={() => setShowHub12(false)}
+        onApplyProductImage={(productId, dataUrl) => {
+          setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, image: dataUrl } : p)));
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 }

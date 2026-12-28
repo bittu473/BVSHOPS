@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BellRing, Camera, CheckCircle2, Heart, MapPin, MessageCircleQuestion, Play, Scale, Share2, ShieldCheck, ShoppingBag, Star, Store, TrendingDown, Truck, X } from 'lucide-react';
+import { BellRing, Camera, CheckCircle2, Copy, Heart, Link2, MapPin, MessageCircle, MessageCircleQuestion, Play, Scale, Share2, ShieldCheck, ShoppingBag, Star, Store, TrendingDown, Truck, X } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -17,6 +17,7 @@ import {
   type ProductQAItem,
 } from '../../lib/customerSuperHub';
 import { addReview, formatDateShort, formatINR } from '../../lib/firestoreService';
+import { buildUpiPayLink, loadHub12State } from '../../lib/hub12Store';
 import {
   checkPincode,
   getSavedPincode,
@@ -215,10 +216,12 @@ export function ProductModal({
                   .filter((p) => p.id !== product.id)
                   .slice(0, 4)
                   .map((p) => p.image);
-                const galleryImages = [product.image, ...similarGallery, ...fallbackGallery]
+                const hub12Snapshot = loadHub12State();
+                const primaryProductImg = hub12Snapshot.customImages[product.id] || product.image;
+                const galleryImages = [primaryProductImg, ...similarGallery, ...fallbackGallery]
                   .filter(Boolean)
                   .slice(0, 5);
-                const currentImg = galleryImages[activePhotoIdx] || product.image;
+                const currentImg = galleryImages[activePhotoIdx] || primaryProductImg;
                 return (
                   <>
                     <div className="relative overflow-hidden border border-[#F2E0E8] bg-white">
@@ -583,6 +586,61 @@ export function ProductModal({
                   <Heart className={`h-4 w-4 ${isWishlisted ? 'fill-[#D41B5B]' : ''}`} />
                 </button>
               </div>
+
+              {/* #12 Direct UPI Payment Link under product */}
+              {(() => {
+                const hub = loadHub12State();
+                const totalPay = Math.max(1, Math.round(product.price * qty));
+                const upiId = hub.upiId || '8294903200@sbi';
+                const upiHref = buildUpiPayLink(upiId, totalPay, `BVShop ${product.title}`);
+                const waText = encodeURIComponent(
+                  `Hi BV Shop, I want to pay ${formatINR(totalPay)} via UPI (${upiId}) for ${product.title} x${qty}.`
+                );
+                return (
+                  <div className="mt-3 rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50/90 to-purple-50/90 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-purple-600 to-indigo-600 text-white">
+                          <Link2 className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-bold text-indigo-950">Direct UPI Payment Link</p>
+                          <p className="truncate font-mono text-[11px] text-indigo-700">{upiId}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(upiId);
+                          onToast(`UPI ID copied: ${upiId}`);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copy UPI
+                      </button>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      <a
+                        href={upiHref}
+                        className="inline-flex flex-1 min-w-[140px] items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 px-3 py-2 text-[11px] font-bold text-white shadow-xs hover:opacity-95"
+                      >
+                        <Link2 className="h-3.5 w-3.5" />
+                        Pay {formatINR(totalPay)} via UPI App
+                      </a>
+                      <a
+                        href={`https://wa.me/918294903200?text=${waText}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-[11px] font-bold text-white hover:bg-emerald-700"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        WhatsApp Pay
+                      </a>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Pincode & Estimated Delivery Checker */}
               <div className="mt-5 rounded-xl border border-[#EFDCE4] bg-[#FFFAFC] p-3.5">

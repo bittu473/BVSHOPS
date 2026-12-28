@@ -125,6 +125,7 @@ import {
   type SellerModerationMeta,
 } from '../../lib/adminExtras';
 import { getCouponBadgeText } from '../../lib/pincodeService';
+import { Missing12Hub } from '../shared/Missing12Hub';
 import { InvoiceModal } from '../ui/InvoiceModal';
 import { SafeImage } from '../ui/SafeImage';
 import { AdminAuthScreen } from './AdminAuthScreen';
@@ -224,6 +225,7 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
   // Admin 800-Feature Hub State (strictly scoped to Admin Panel)
   const [extSettings, setExtSettings] = useState<AdminExtendedSettings>(() => loadAdminSettings());
   const [drawer800Open, setDrawer800Open] = useState(false);
+  const [showHub12, setShowHub12] = useState(false);
   const [orderSearch, setOrderSearch] = useState('');
   const [orderCityFilter, setOrderCityFilter] = useState('all');
   const [productModMap, setProductModMap] = useState<Record<string, 'Approved' | 'Pending' | 'Rejected' | 'Fake'>>({});
@@ -429,6 +431,10 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
         currentUserEmail={user?.email}
         onGoogleAuth={() => onOpenAuth('admin')}
         onEnterPreview={enterAdminPreview}
+        onOpenAllInOne={() => {
+          enterAdminPreview();
+          setShowHub12(true);
+        }}
         onReturnStore={() => onSwitchPanel('store')}
       />
     );
@@ -538,6 +544,15 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
               <span className="hidden sm:inline">{TOTAL_ADMIN_FEATURES_COUNT} Features (40×20)</span>
               <span className="sm:hidden">800</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowHub12(true)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-[#D41B5B] to-purple-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:opacity-95"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-200" />
+              <span className="hidden sm:inline">12 Pro Hub</span>
+              <span className="sm:hidden">12</span>
             </button>
             <button
               type="button"
@@ -1894,6 +1909,24 @@ export function AdminPanel({ onSwitchPanel, onOpenAuth, onToast }: AdminPanelPro
           </div>
         </div>
       )}
+
+      <Missing12Hub
+        open={showHub12}
+        context="admin"
+        products={products}
+        orders={orders}
+        onClose={() => setShowHub12(false)}
+        onUpdateOrderStatus={async (orderId, st) => {
+          if (user && isAdmin) {
+            await updateOrderStatus(orderId, st).catch(() => undefined);
+          }
+          setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: st } : o)));
+        }}
+        onApplyProductImage={(productId, dataUrl) => {
+          setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, image: dataUrl } : p)));
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 }

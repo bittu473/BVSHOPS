@@ -12,6 +12,7 @@ import {
 } from '../../lib/addressBook';
 import { loadSaveForLater, saveSaveForLater } from '../../lib/customerHub';
 import { formatINR, placeOrder, savePrivateInfo } from '../../lib/firestoreService';
+import { addSlotBookingFromCheckout } from '../../lib/hub12Store';
 import {
   calculateCouponDiscount,
   checkPincode,
@@ -93,6 +94,7 @@ export function CartDrawer({
   const [useSuperCoins, setUseSuperCoins] = useState(false);
   const [biometricPayConfirm, setBiometricPayConfirm] = useState(false);
   const [deliverySpeed, setDeliverySpeed] = useState<'Express' | 'Same Day Motihari' | 'Next Day' | 'Shop Pickup Parewa'>('Express');
+  const [deliveryDate, setDeliveryDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [deliverySlot, setDeliverySlot] = useState<'Morning 7-11 AM' | 'Afternoon 12-4 PM' | 'Evening 4-8 PM'>('Evening 4-8 PM');
   const [giftWrap, setGiftWrap] = useState(false);
   const [savedForLater, setSavedForLater] = useState<CartItem[]>(() => loadSaveForLater());
@@ -335,6 +337,13 @@ export function CartDrawer({
         })),
       });
       setPlacedOrder(order);
+      addSlotBookingFromCheckout({
+        customerName: customerName.trim(),
+        phone: phone.trim(),
+        date: deliveryDate,
+        slot: deliverySlot,
+        note: `${deliverySpeed} · Order #${order.orderNumber}`,
+      });
       onOrderPlaced(order);
       setStep('success');
       setAppliedCoupon(null);
@@ -876,6 +885,18 @@ export function CartDrawer({
                       {sp}
                     </button>
                   ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wide text-[#7A6A70]">
+                    Delivery Date:
+                  </label>
+                  <input
+                    type="date"
+                    min={new Date().toISOString().slice(0, 10)}
+                    value={deliveryDate}
+                    onChange={(e) => setDeliveryDate(e.target.value)}
+                    className="rounded-lg border border-[#E2CCD5] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#2B2B2B] outline-none focus:border-[#D41B5B]"
+                  />
                 </div>
                 <div className="flex gap-1.5 pt-1">
                   {(['Morning 7-11 AM', 'Afternoon 12-4 PM', 'Evening 4-8 PM'] as const).map((sl) => (

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { SellerPanel } from './components/seller/SellerPanel';
 import { StorePanel } from './components/store/StorePanel';
+import { Missing12Hub } from './components/shared/Missing12Hub';
 import { AuthModal } from './components/ui/AuthModal';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
-import type { PanelView } from './lib/types';
+import { ORIGINAL_CATALOG_PRODUCTS } from './lib/originalAssets';
+import type { PanelView, Product } from './lib/types';
 
 function readInitialPanel(): PanelView {
   const hash = window.location.hash.replace('#', '').toLowerCase();
@@ -18,6 +20,7 @@ function BVShopShell() {
   const [activePanel, setActivePanel] = useState<PanelView>(readInitialPanel);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authTargetPanel, setAuthTargetPanel] = useState<PanelView>('store');
+  const [showAllInOneHub, setShowAllInOneHub] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -67,11 +70,27 @@ function BVShopShell() {
         targetPanel={authTargetPanel}
         onClose={() => setAuthModalOpen(false)}
         onSwitchPanel={(p) => setAuthTargetPanel(p)}
+        onOpenAllInOne={() => {
+          setAuthModalOpen(false);
+          setShowAllInOneHub(true);
+        }}
         onSuccess={() => {
           if (authTargetPanel !== activePanel) {
             switchPanel(authTargetPanel);
           }
         }}
+      />
+
+      <Missing12Hub
+        open={showAllInOneHub}
+        context={activePanel === 'store' ? 'customer' : activePanel}
+        products={ORIGINAL_CATALOG_PRODUCTS.map((p) => ({
+          ...p,
+          createdAt: null,
+          updatedAt: null,
+        })) as Product[]}
+        onClose={() => setShowAllInOneHub(false)}
+        onToast={showToast}
       />
 
       {toast && (

@@ -118,6 +118,7 @@ import {
   type SellerStaffMember,
   type SupplierRecord,
 } from '../../lib/sellerHub';
+import { Missing12Hub } from '../shared/Missing12Hub';
 import { InvoiceModal } from '../ui/InvoiceModal';
 import { SafeImage } from '../ui/SafeImage';
 import {
@@ -248,6 +249,7 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
   // Seller 500 Features Hub state (all persisted in localStorage, isolated to Seller Panel)
   const [hubSettings, setHubSettings] = useState<SellerExtendedSettings>(() => loadSellerHubSettings());
   const [show500Drawer, setShow500Drawer] = useState(false);
+  const [showHub12, setShowHub12] = useState(false);
   const [productSearch, setProductSearch] = useState('');
   const [productMetaMap, setProductMetaMap] = useState<Record<string, ProductExtraMeta>>(() => loadProductMetaMap());
   const [returnsList, setReturnsList] = useState<SellerReturnItem[]>(() => loadSellerReturns());
@@ -849,6 +851,30 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
 
           <button
             type="button"
+            onClick={() => {
+              enterSellerPreview();
+              setShowHub12(true);
+            }}
+            className="mt-4 flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border-4 border-[#141932] bg-gradient-to-r from-[#FFEB3B] via-[#FF9800] to-[#E91E63] px-4 py-3.5 text-left shadow-[0_6px_0_#141932] transition hover:brightness-105 active:translate-y-0.5 active:shadow-[0_2px_0_#141932]"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#141932] bg-white text-[#141932]">
+                <Sparkles className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-sm font-black tracking-wide text-[#141932]">
+                  BITTU YALL ALL IN ONE
+                </p>
+                <p className="text-[11px] font-bold text-[#141932]/90">
+                  Open All 12 Pro Features · Seller Hub →
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="h-5 w-5 shrink-0 text-[#141932]" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => onSwitchPanel('store')}
             className="mt-4 w-full cursor-pointer text-center text-xs font-semibold text-[#66585E] hover:text-[#D41B5B]"
           >
@@ -995,6 +1021,15 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
               <Sparkles className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">500 Features (25×20)</span>
               <span className="sm:hidden">500</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowHub12(true)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-[#D41B5B] to-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:opacity-95"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-200" />
+              <span className="hidden sm:inline">12 Pro Hub</span>
+              <span className="sm:hidden">12</span>
             </button>
             <button
               type="button"
@@ -2277,6 +2312,24 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
       />
 
       <InvoiceModal order={slipOrder} mode="slip" onClose={() => setSlipOrder(null)} />
+
+      <Missing12Hub
+        open={showHub12}
+        context="seller"
+        products={products}
+        orders={orders}
+        onClose={() => setShowHub12(false)}
+        onUpdateOrderStatus={async (orderId, st) => {
+          if (user) {
+            await updateOrderStatus(orderId, st).catch(() => undefined);
+          }
+          setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: st } : o)));
+        }}
+        onApplyProductImage={(productId, dataUrl) => {
+          setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, image: dataUrl } : p)));
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 }

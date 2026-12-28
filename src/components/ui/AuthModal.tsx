@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Smartphone,
+  Sparkles,
   Store,
   User,
   X,
@@ -27,6 +28,7 @@ interface AuthModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   onSwitchPanel?: (panel: PanelView) => void;
+  onOpenAllInOne?: () => void;
 }
 
 type AuthScreen = 'login' | 'register' | 'otp' | 'forgot' | 'reset';
@@ -82,7 +84,7 @@ const AppleGlyph = () => (
   </svg>
 );
 
-export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel }: AuthModalProps) {
+export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel, onOpenAllInOne }: AuthModalProps) {
   const {
     user,
     profile,
@@ -284,6 +286,29 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
               Sign out
             </button>
           </div>
+
+          {onOpenAllInOne && (
+            <button
+              type="button"
+              onClick={onOpenAllInOne}
+              className="mt-4 flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border-4 border-[#141932] bg-gradient-to-r from-[#FFEB3B] via-[#FF9800] to-[#E91E63] px-4 py-3.5 text-left shadow-[0_6px_0_#141932] transition active:translate-y-0.5 active:shadow-[0_2px_0_#141932]"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#141932] bg-white text-[#141932]">
+                  <Sparkles className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-black tracking-wide text-[#141932]">
+                    BITTU YALL ALL IN ONE
+                  </p>
+                  <p className="text-[11px] font-bold text-[#141932]/85">
+                    Open All 12 Pro Features Hub →
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="h-5 w-5 shrink-0 text-[#141932]" />
+            </button>
+          )}
         </div>
       </div>
     );
@@ -1125,6 +1150,32 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
               <ShieldCheck className="mr-1 inline h-3.5 w-3.5" />
               Your password is secure and encrypted
             </p>
+          </div>
+        )}
+
+        {/* Thick-Bordered Bottom Click Option: BITTU YALL ALL IN ONE */}
+        {onOpenAllInOne && (
+          <div className="relative mt-5 border-t-2 border-dashed border-[#E2D4EE] pt-4">
+            <button
+              type="button"
+              onClick={onOpenAllInOne}
+              className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border-4 border-[#141932] bg-gradient-to-r from-[#FFEB3B] via-[#FF9800] to-[#E91E63] px-4 py-3.5 text-left shadow-[0_6px_0_#141932] transition hover:brightness-105 active:translate-y-0.5 active:shadow-[0_2px_0_#141932]"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#141932] bg-white text-[#141932]">
+                  <Sparkles className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-black tracking-wide text-[#141932]">
+                    BITTU YALL ALL IN ONE
+                  </p>
+                  <p className="text-[11px] font-bold text-[#141932]/90">
+                    All 12 Features · Click to Open Hub →
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="h-5 w-5 shrink-0 text-[#141932]" />
+            </button>
           </div>
         )}
         </div>

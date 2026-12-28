@@ -13,6 +13,7 @@ import {
   Mail,
   Shield,
   ShieldCheck,
+  Sparkles,
   User as UserIcon,
   UserPlus,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ interface AdminAuthScreenProps {
   currentUserEmail?: string | null;
   onGoogleAuth: () => void;
   onEnterPreview?: () => void;
+  onOpenAllInOne?: () => void;
   onReturnStore: () => void;
 }
 
@@ -62,6 +64,7 @@ const GoogleGlyph = () => (
 export function AdminAuthScreen({
   currentUserEmail,
   onEnterPreview,
+  onOpenAllInOne,
   onReturnStore,
 }: AdminAuthScreenProps) {
   const {
@@ -637,6 +640,29 @@ export function AdminAuthScreen({
               >
                 <Eye className="h-4 w-4" />
                 Enter Admin Preview Mode (Skip Login · Local Demo)
+              </button>
+            )}
+
+            {onOpenAllInOne && (
+              <button
+                type="button"
+                onClick={onOpenAllInOne}
+                className="mt-4 flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border-4 border-[#FACC15] bg-gradient-to-r from-[#2563EB] via-[#7C3AED] to-[#E91E63] px-4 py-3.5 text-left text-white shadow-[0_6px_0_#FACC15] transition hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_#FACC15]"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#FACC15] bg-white text-[#141932]">
+                    <Sparkles className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-black tracking-wide text-[#FEF08A]">
+                      BITTU YALL ALL IN ONE
+                    </p>
+                    <p className="text-[11px] font-bold text-white/95">
+                      Open All 12 Pro Features · Admin • Seller • Customer →
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight className="h-5 w-5 shrink-0 text-[#FACC15]" />
               </button>
             )}
           </div>
