@@ -6,6 +6,7 @@ import { Missing12Hub } from './components/shared/Missing12Hub';
 import { AuthModal } from './components/ui/AuthModal';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
+import { saveActiveStoreId } from './lib/bittuAllInOneStore';
 import { ORIGINAL_CATALOG_PRODUCTS } from './lib/originalAssets';
 import type { PanelView, Product } from './lib/types';
 
@@ -72,7 +73,8 @@ function BVShopShell() {
         onSwitchPanel={(p) => setAuthTargetPanel(p)}
         onOpenAllInOne={() => {
           setAuthModalOpen(false);
-          setShowAllInOneHub(true);
+          saveActiveStoreId('bittu_all_in_one');
+          showToast('Opened Store #2: BITTU YADAV ALL IN ONE (Same Domain)');
         }}
         onSuccess={() => {
           if (authTargetPanel !== activePanel) {
@@ -90,6 +92,10 @@ function BVShopShell() {
           updatedAt: null,
         })) as Product[]}
         onClose={() => setShowAllInOneHub(false)}
+        onOpenAllInOneStore={() => {
+          saveActiveStoreId('bittu_all_in_one');
+          showToast('Switched to Store #2: BITTU YADAV ALL IN ONE!');
+        }}
         onToast={showToast}
       />
 

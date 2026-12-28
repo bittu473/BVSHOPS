@@ -118,6 +118,13 @@ import {
   type SellerStaffMember,
   type SupplierRecord,
 } from '../../lib/sellerHub';
+import {
+  BITTU_HUB_SYNC_EVENT,
+  loadActiveStoreId,
+  saveActiveStoreId,
+  type ActiveStoreId,
+} from '../../lib/bittuAllInOneStore';
+import { BittuAllInOneHub } from '../shared/BittuAllInOneHub';
 import { Missing12Hub } from '../shared/Missing12Hub';
 import { InvoiceModal } from '../ui/InvoiceModal';
 import { SafeImage } from '../ui/SafeImage';
@@ -250,6 +257,19 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
   const [hubSettings, setHubSettings] = useState<SellerExtendedSettings>(() => loadSellerHubSettings());
   const [show500Drawer, setShow500Drawer] = useState(false);
   const [showHub12, setShowHub12] = useState(false);
+  const [activeStore, setActiveStore] = useState<ActiveStoreId>(() => loadActiveStoreId());
+
+  useEffect(() => {
+    const sync = () => setActiveStore(loadActiveStoreId());
+    window.addEventListener(BITTU_HUB_SYNC_EVENT, sync);
+    return () => window.removeEventListener(BITTU_HUB_SYNC_EVENT, sync);
+  }, []);
+
+  const switchStore = (id: ActiveStoreId) => {
+    setActiveStore(id);
+    saveActiveStoreId(id);
+    onToast(id === 'bittu_all_in_one' ? 'Seller switched to Store #2: BITTU YADAV ALL IN ONE' : 'Seller switched to Store #1: BV SHOP');
+  };
   const [productSearch, setProductSearch] = useState('');
   const [productMetaMap, setProductMetaMap] = useState<Record<string, ProductExtraMeta>>(() => loadProductMetaMap());
   const [returnsList, setReturnsList] = useState<SellerReturnItem[]>(() => loadSellerReturns());
@@ -853,7 +873,7 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
             type="button"
             onClick={() => {
               enterSellerPreview();
-              setShowHub12(true);
+              switchStore('bittu_all_in_one');
             }}
             className="mt-4 flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border-4 border-[#141932] bg-gradient-to-r from-[#FFEB3B] via-[#FF9800] to-[#E91E63] px-4 py-3.5 text-left shadow-[0_6px_0_#141932] transition hover:brightness-105 active:translate-y-0.5 active:shadow-[0_2px_0_#141932]"
           >
@@ -863,10 +883,10 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
               </span>
               <div>
                 <p className="text-sm font-black tracking-wide text-[#141932]">
-                  BITTU YALL ALL IN ONE
+                  BITTU YADAV ALL IN ONE
                 </p>
                 <p className="text-[11px] font-bold text-[#141932]/90">
-                  Open All 12 Pro Features · Seller Hub →
+                  Same Domain Store #2 + 12 Pro Features →
                 </p>
               </div>
             </div>
@@ -1089,6 +1109,47 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          {/* Unified Same-Domain Dual Store Switcher: 1. BV SHOP | 2. BITTU YADAV ALL IN ONE */}
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#141932] bg-white p-2 shadow-xs">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => switchStore('bvshop')}
+                className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-black transition ${
+                  activeStore === 'bvshop'
+                    ? 'bg-[#D41B5B] text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                1. BV SHOP Seller (Main)
+              </button>
+              <button
+                type="button"
+                onClick={() => switchStore('bittu_all_in_one')}
+                className={`cursor-pointer rounded-xl border-2 px-4 py-2 text-xs font-black transition ${
+                  activeStore === 'bittu_all_in_one'
+                    ? 'border-[#141932] bg-gradient-to-r from-[#FFEB3B] via-[#FF9800] to-[#E91E63] text-[#141932]'
+                    : 'border-amber-300 bg-amber-50 text-[#141932] hover:bg-amber-100'
+                }`}
+              >
+                2. BITTU YADAV ALL IN ONE Seller
+              </button>
+            </div>
+            <span className="px-2 text-[10px] font-bold text-emerald-700">
+              ● Same Domain Active (Zero 404)
+            </span>
+          </div>
+
+          {activeStore === 'bittu_all_in_one' && (
+            <BittuAllInOneHub
+              mode="seller"
+              onSwitchToBvShop={() => switchStore('bvshop')}
+              onOpen12Hub={() => setShowHub12(true)}
+              onToast={onToast}
+            />
+          )}
+
+          <div className={activeStore === 'bittu_all_in_one' ? 'hidden' : ''}>
           {previewMode && !user && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
               <span>
@@ -2214,6 +2275,7 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
               </button>
             </form>
           )}
+          </div>
         </main>
       </div>
 
@@ -2328,6 +2390,7 @@ export function SellerPanel({ onSwitchPanel, onOpenAuth, onToast }: SellerPanelP
         onApplyProductImage={(productId, dataUrl) => {
           setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, image: dataUrl } : p)));
         }}
+        onOpenAllInOneStore={() => switchStore('bittu_all_in_one')}
         onToast={onToast}
       />
     </div>

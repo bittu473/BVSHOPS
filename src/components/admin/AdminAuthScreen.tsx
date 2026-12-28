@@ -655,10 +655,10 @@ export function AdminAuthScreen({
                   </span>
                   <div>
                     <p className="text-sm font-black tracking-wide text-[#FEF08A]">
-                      BITTU YALL ALL IN ONE
+                      BITTU YADAV ALL IN ONE
                     </p>
                     <p className="text-[11px] font-bold text-white/95">
-                      Open All 12 Pro Features · Admin • Seller • Customer →
+                      Same Domain Store #2 + 12 Features · Admin • Seller • Customer →
                     </p>
                   </div>
                 </div>

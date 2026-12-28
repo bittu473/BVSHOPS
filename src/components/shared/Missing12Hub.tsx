@@ -30,8 +30,6 @@ import {
   HUB12_FEATURE_META,
   HUB12_SYNC_EVENT,
   loadHub12State,
-  NETLIFY_PROJECT_URL,
-  NETLIFY_SITE_DOMAIN,
   saveHub12State,
   type Hub12State,
   type StaffDepartment,
@@ -46,6 +44,7 @@ interface Missing12HubProps {
   onClose: () => void;
   onUpdateOrderStatus?: (orderId: string, status: OrderStatus) => Promise<void> | void;
   onApplyProductImage?: (productId: string, dataUrl: string) => void;
+  onOpenAllInOneStore?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -72,6 +71,7 @@ export function Missing12Hub({
   onClose,
   onUpdateOrderStatus,
   onApplyProductImage,
+  onOpenAllInOneStore,
   onToast,
 }: Missing12HubProps) {
   const [state, setState] = useState<Hub12State>(() => loadHub12State());
@@ -787,7 +787,7 @@ export function Missing12Hub({
                   <Sparkles className="h-5 w-5 text-amber-300" />
                   {activeMeta
                     ? `${activeMeta.num}. ${activeMeta.title}`
-                    : `BITTU YALL ALL IN ONE — 12 Hub (${context.toUpperCase()})`}
+                    : `BITTU YADAV ALL IN ONE — 12 Hub (${context.toUpperCase()})`}
                 </h2>
                 <p className="text-[11px] text-white/85">
                   {activeMeta
@@ -847,16 +847,16 @@ export function Missing12Hub({
                 })}
               </div>
 
-              {/* Thick-Bordered BITTU YALL ALL IN ONE Quick Click Hub */}
+              {/* Thick-Bordered BITTU YADAV ALL IN ONE Quick Click Hub — Same Domain (No 404!) */}
               <div className="rounded-2xl border-4 border-[#141932] bg-gradient-to-r from-[#FFEB3B] via-[#FF9800] to-[#E91E63] p-4 shadow-[0_6px_0_#141932]">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="flex items-center gap-1.5 text-base font-black tracking-wide text-[#141932]">
                       <Sparkles className="h-5 w-5" />
-                      BITTU YALL ALL IN ONE
+                      BITTU YADAV ALL IN ONE
                     </p>
                     <p className="text-[11px] font-bold text-[#141932]/90">
-                      All 12 Pro Features Active · Direct Call, WhatsApp, UPI &amp; Netlify Hub
+                      Same Domain Unified Hub · Store #1 BV SHOP &amp; Store #2 BITTU YADAV ALL IN ONE (No 404)
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -874,18 +874,22 @@ export function Missing12Hub({
                     >
                       Call Centre #1
                     </button>
-                    <a
-                      href={NETLIFY_PROJECT_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-xl border-2 border-[#141932] bg-[#141932] px-3 py-1.5 text-[11px] font-black text-[#FEF08A]"
-                    >
-                      Netlify Hub <ExternalLink className="h-3 w-3" />
-                    </a>
+                    {onOpenAllInOneStore && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenAllInOneStore();
+                          onClose();
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl border-2 border-[#141932] bg-[#141932] px-3 py-1.5 text-[11px] font-black text-[#FEF08A]"
+                      >
+                        Open Store #2 Now
+                      </button>
+                    )}
                   </div>
                 </div>
                 <p className="mt-2 text-[10px] font-bold text-[#141932]/85">
-                  Authorized domain note: Add <code className="rounded bg-white/70 px-1 font-mono">{NETLIFY_SITE_DOMAIN}</code> in Firebase Console (<strong>bvshop-b9159</strong>).
+                  Both stores now work inside this single domain across Customer, Seller, and Admin panels.
                 </p>
               </div>
             </div>

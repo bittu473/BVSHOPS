@@ -299,10 +299,10 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
                 </span>
                 <div>
                   <p className="text-sm font-black tracking-wide text-[#141932]">
-                    BITTU YALL ALL IN ONE
+                    BITTU YADAV ALL IN ONE
                   </p>
                   <p className="text-[11px] font-bold text-[#141932]/85">
-                    Open All 12 Pro Features Hub →
+                    Same Domain Store #2 + 12 Pro Features →
                   </p>
                 </div>
               </div>
@@ -1167,10 +1167,10 @@ export function AuthModal({ open, targetPanel, onClose, onSuccess, onSwitchPanel
                 </span>
                 <div>
                   <p className="text-sm font-black tracking-wide text-[#141932]">
-                    BITTU YALL ALL IN ONE
+                    BITTU YADAV ALL IN ONE
                   </p>
                   <p className="text-[11px] font-bold text-[#141932]/90">
-                    All 12 Features · Click to Open Hub →
+                    Same Domain Store #2 + 12 Pro Features →
                   </p>
                 </div>
               </div>

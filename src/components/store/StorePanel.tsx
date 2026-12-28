@@ -163,6 +163,13 @@ import {
 import { CustomerAccountHub } from './CustomerAccountHub';
 import { DirectSellerChatModal, type DirectChatTarget } from './DirectSellerChatModal';
 import { LiveTrackingModal } from './LiveTrackingModal';
+import {
+  BITTU_HUB_SYNC_EVENT,
+  loadActiveStoreId,
+  saveActiveStoreId,
+  type ActiveStoreId,
+} from '../../lib/bittuAllInOneStore';
+import { BittuAllInOneHub } from '../shared/BittuAllInOneHub';
 import { Missing12Hub } from '../shared/Missing12Hub';
 import { PolicyModal, type PolicyDocKey } from './PolicyModal';
 import { ProductModal } from './ProductModal';
@@ -331,12 +338,25 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
   const [directChatTarget, setDirectChatTarget] = useState<DirectChatTarget | null>(null);
   const [showHub12, setShowHub12] = useState(false);
   const [hub12, setHub12] = useState<Hub12State>(() => loadHub12State());
+  const [activeStore, setActiveStore] = useState<ActiveStoreId>(() => loadActiveStoreId());
 
   useEffect(() => {
     const syncHub = () => setHub12(loadHub12State());
+    const syncStore = () => setActiveStore(loadActiveStoreId());
     window.addEventListener(HUB12_SYNC_EVENT, syncHub);
-    return () => window.removeEventListener(HUB12_SYNC_EVENT, syncHub);
+    window.addEventListener(BITTU_HUB_SYNC_EVENT, syncStore);
+    return () => {
+      window.removeEventListener(HUB12_SYNC_EVENT, syncHub);
+      window.removeEventListener(BITTU_HUB_SYNC_EVENT, syncStore);
+    };
   }, []);
+
+  const switchStore = (id: ActiveStoreId) => {
+    setActiveStore(id);
+    saveActiveStoreId(id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    onToast(id === 'bittu_all_in_one' ? 'Opened Store #2: BITTU YADAV ALL IN ONE' : 'Switched back to Store #1: BV SHOP');
+  };
 
   useEffect(() => {
     saveOfflineWishlistSnapshot(
@@ -1801,7 +1821,52 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         </div>
       </div>
 
+      {/* Unified Same-Domain Dual Store Switcher (1. BV SHOP | 2. BITTU YADAV ALL IN ONE) */}
+      <div className="border-b-2 border-[#141932] bg-[#FFF8FB]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => switchStore('bvshop')}
+              className={`cursor-pointer rounded-xl border-2 px-3.5 py-1.5 text-[11px] font-black transition ${
+                activeStore === 'bvshop'
+                  ? 'border-[#141932] bg-[#D41B5B] text-white'
+                  : 'border-slate-300 bg-white text-[#141932] hover:border-[#141932]'
+              }`}
+            >
+              1. BV SHOP (Beauty)
+            </button>
+            <button
+              type="button"
+              onClick={() => switchStore('bittu_all_in_one')}
+              className={`cursor-pointer rounded-xl border-2 px-3.5 py-1.5 text-[11px] font-black transition ${
+                activeStore === 'bittu_all_in_one'
+                  ? 'border-[#141932] bg-gradient-to-r from-[#FFEB3B] via-[#FF9800] to-[#E91E63] text-[#141932]'
+                  : 'border-[#141932] bg-amber-100 text-[#141932] hover:bg-amber-200'
+              }`}
+            >
+              2. BITTU YADAV ALL IN ONE
+            </button>
+          </div>
+          <span className="hidden text-[10px] font-extrabold text-emerald-700 sm:inline">
+            ● Same Domain Unified Hub (No 404)
+          </span>
+        </div>
+      </div>
+
+      {activeStore === 'bittu_all_in_one' && (
+        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+          <BittuAllInOneHub
+            mode="customer"
+            onSwitchToBvShop={() => switchStore('bvshop')}
+            onOpen12Hub={() => setShowHub12(true)}
+            onToast={onToast}
+          />
+        </main>
+      )}
+
       {/* ==================== TAB VIEWS ==================== */}
+      <div className={activeStore === 'bittu_all_in_one' ? 'hidden' : ''}>
       {activeTab === 'home' && (
         <main className="mx-auto max-w-7xl space-y-10 px-4 py-6 sm:px-6 lg:px-8">
           {/* 1. Original BV Shop Hero Banner Carousel */}
@@ -3304,6 +3369,7 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
       )}
 
       {/* Brand Footer (BV SHOP — BITTU YADAV SHOP) */}
+      </div>
       <StoreFooter
         onNavigateShop={() => {
           setActiveTab('shop');
@@ -3754,6 +3820,7 @@ export function StorePanel({ onSwitchPanel, onOpenAuth, onToast }: StorePanelPro
         onApplyProductImage={(productId, dataUrl) => {
           setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, image: dataUrl } : p)));
         }}
+        onOpenAllInOneStore={() => switchStore('bittu_all_in_one')}
         onToast={onToast}
       />
     </div>
