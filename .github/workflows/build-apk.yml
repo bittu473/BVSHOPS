@@ -1,4 +1,4 @@
-name: Build BV Shop Android & iOS
+name: Build BV Shop Release APK
 
 on:
   push:
@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-android:
-    name: Build Android APK
+  build-release-apk:
+    name: Build Signed Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -43,7 +43,7 @@ jobs:
             -storepass bvshops123 -keypass bvshops123 \
             -dname "CN=BVShop, OU=Mobile, O=BVShop, L=Patna, S=Bihar, C=IN"
 
-      - name: Configure Release Signing
+      - name: Configure Release Signing in build.gradle
         run: |
           cat << 'EOF' >> android/app/build.gradle
 
@@ -66,66 +66,18 @@ jobs:
           }
           EOF
 
-      - name: Build Android Release APK
+      - name: Build Release APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: Upload Android APK
+      - name: Prepare Final Release APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk BVShop-release.apk
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: BVShop-Android-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
-
-  build-ios:
-    name: Build iOS IPA (Unsigned)
-    runs-on: macos-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-
-      - name: Generate iOS project
-        run: npx expo prebuild --platform ios --no-install
-
-      - name: Install CocoaPods
-        run: |
-          cd ios
-          pod install
-
-      - name: Build Unsigned iOS Archive
-        run: |
-          cd ios
-          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
-          SCHEME="${WORKSPACE%.xcworkspace}"
-          xcodebuild -workspace "$WORKSPACE" \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphoneos \
-            -archivePath build/BVShop.xcarchive \
-            archive \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Package Unsigned IPA
-        run: |
-          mkdir -p ios/build/Payload
-          cp -r ios/build/BVShop.xcarchive/Products/Applications/*.app ios/build/Payload/
-          cd ios/build
-          zip -r BVShop-iOS-Unsigned.ipa Payload
-
-      - name: Upload iOS IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: BVShop-iOS-IPA
-          path: ios/build/BVShop-iOS-Unsigned.ipa
+          name: BVShop-Release-APK
+          path: BVShop-release.apk
